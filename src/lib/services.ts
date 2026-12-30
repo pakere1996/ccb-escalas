@@ -30,8 +30,7 @@ export function serviceKey(value: string): string {
 }
 
 export function serviceLabel(value: string): string {
-  const key = serviceKey(value)
-  return key === RJM ? RJM_NAME + ' (' + RJM + ')' : key
+  return serviceKey(value)
 }
 
 export function isSunday(date: string) {

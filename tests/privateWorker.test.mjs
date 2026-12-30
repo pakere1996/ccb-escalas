@@ -214,3 +214,16 @@ test('o cadastro de organistas fica em documentos separados por mês',async()=>{
   assert.deepEqual(await (await call(bucket,route)).json(),data)
   assert.equal((await call(bucket,path)).status,404)
 })
+
+test('dias confirmados no Som exigem o cadastro correto e não afetam a base ou outras equipes',async()=>{
+  const bucket=mock()
+  const data=roster()
+  const name=data.people[0]
+  for(const entry of [{name,weekdays:[0,0]}, {name,weekdays:[6]}, {name:'Ausente',weekdays:[4]}, {name,weekdays:[0],motivo:'x'}]){
+    assert.equal((await call(bucket,path,'PUT',create,{...data,soundDays:[entry]})).status,400)
+  }
+  const soundDays=[{name,weekdays:[0,4]}]
+  assert.equal((await call(bucket,path,'PUT',create,{...data,soundDays})).status,200)
+  assert.deepEqual((await (await call(bucket,path)).json()).soundDays,soundDays)
+  assert.equal((await call(bucket,'/api/draft/porta/2027-01','PUT',create,{...roster('porta'),soundDays})).status,400)
+})

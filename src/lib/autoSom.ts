@@ -1,4 +1,5 @@
 import type { Roster, ServiceRow, Slot } from '../types/draft.ts'
+import { addMonth } from './calendar.ts'
 import { isBlocked, meeting, rehearsal, serviceOrder } from './draft.ts'
 import { RJM } from './services.ts'
 
@@ -17,6 +18,28 @@ type Plan = { names: string[]; costs: number; gaps: number }
 const covers = (row: ServiceRow) => row.service === 'Culto' || row.service === rehearsal
 const ordinal = (date: string) => Date.parse(date + 'T00:00:00Z') / 86400000
 const includes = (row: ServiceRow, name: string) => row.slots.some(s => s.name === name)
+const provisional = (p: SoundRule) => !p.weekdays.length && !p.rjm
+const weekday = (row: ServiceRow) => new Date(row.date + 'T00:00:00Z').getUTCDay()
+const routine = (row: ServiceRow, slot: Slot) => row.service === 'Culto' && row.time === '19:30' &&
+  slot.post === 'Oficial' && [0, 1, 4].includes(weekday(row))
+
+function confirmedForMonth(roster: Roster, name: string) {
+  return roster.soundDays?.find(p => p.name === name)?.weekdays
+}
+
+export function pendingSound(roster: Roster, rules: SoundRule[]): string[] {
+  if (roster.team !== 'som') return []
+  const confirmed = new Set(rules.filter(p => !provisional(p)).map(p => p.name))
+  const pending = new Set<string>()
+  for (const row of roster.rows) {
+    for (const slot of row.slots) {
+      if (!slot.name || confirmed.has(slot.name)) continue
+      if (routine(row,slot) && confirmedForMonth(roster,slot.name)?.includes(weekday(row))) continue
+      pending.add(slot.name)
+    }
+  }
+  return [...pending]
+}
 
 function eligible(rule: SoundRule, row: ServiceRow) {
   const date = new Date(row.date + 'T00:00:00Z')
@@ -30,11 +53,24 @@ function eligible(rule: SoundRule, row: ServiceRow) {
 }
 
 export function fillSound(roster: Roster, previous: Roster | undefined, rules: SoundRule[]): string[] {
+  if (roster.team !== 'som') return []
   const warnings = new Set<string>()
-  const members = rules.filter(p => roster.people.includes(p.name) && (p.weekdays.length || p.rjm))
-  if (members.length < roster.people.length) warnings.add('Participação a confirmar · ' +
-    roster.people.filter(name => !members.some(m => m.name === name)).join(', ') + '. Confira os dias disponíveis antes de incluir no rodízio.')
-  const history = previous?.rows ?? []
+  const members = rules.filter(p => roster.people.includes(p.name))
+  for (const { name } of roster.soundDays ?? []) {
+    if (roster.people.includes(name) && !members.some(p => p.name === name)) {
+      members.push({ name, weekdays:[], rjm:false, skipEdges:false, meeting:0, rehearsal:0, extra:0 })
+    }
+  }
+  const priorMonth = addMonth(roster.month + '-01', -1).slice(0,7)
+  const priorRoster = previous?.team === 'som' && previous.month === priorMonth ? previous : undefined
+  const history = priorRoster?.rows.filter(r => r.date.startsWith(priorMonth + '-')) ?? []
+  // Uma participação anterior permite sugerir o mesmo dia da semana apenas na
+  // prévia. Não muda a habilitação nem a disponibilidade permanente da irmã.
+  const observed = new Map<string, Set<number>>()
+  for (const p of members.filter(provisional)) {
+    const worships = history.filter(r => r.slots.some(s => s.name === p.name && routine(r,s)))
+    observed.set(p.name, new Set(confirmedForMonth(roster,p.name) ?? worships.map(weekday)))
+  }
   const eligibleDays = (m: SoundRule) => new Set(history.filter(r => includes(r, m.name)).map(r => r.date)).size
   const lastWorship = history.filter(covers).sort(serviceOrder).at(-1)
   const worships = roster.rows.filter(covers).sort(serviceOrder)
@@ -43,8 +79,12 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
     .flatMap(row => row.slots.map(slot => ({ row, slot })))
   const fixed = jobs.filter(j => j.slot.name)
   const open = jobs.filter(j => !j.slot.name)
-  const isFree = (job: Job, p: SoundRule) => eligible(p,job.row) &&
-    !isBlocked(job.row,{ ...job.slot, name: p.name },roster.blocks)
+  function isFree(job: Job, p: SoundRule) {
+    const days = observed.get(p.name)
+    if (days && !routine(job.row, job.slot)) return false
+    const rule = days ? { ...p, weekdays: [...days] } : p
+    return eligible(rule, job.row) && !isBlocked(job.row, { ...job.slot, name: p.name }, roster.blocks)
+  }
   for (const job of fixed) {
     const p = members.find(m => m.name === job.slot.name)
     if (!p || !isFree(job,p)) warnings.add('Confira a designação existente de ' + job.slot.name + ' no dia ' + job.row.date.slice(-2) + '.')
@@ -94,10 +134,21 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
   if (!roster.reserve) {
     function cost(p: SoundRule) {
       const rows = roster.rows.filter(r => includes(r,p.name))
-      return rows.length * 100 + p.extra * 10 + (previous?.reserve === p.name ? 500 : 0)
+      return rows.length * 100 + p.extra * 10 + (priorRoster?.reserve === p.name ? 500 : 0)
         + (rows.some(r => r.service === meeting || r.service === rehearsal) ? 180 : 0)
     }
     roster.reserve = members.filter(p => p.weekdays.length).sort((a,b) => cost(a)-cost(b))[0]?.name ?? ''
+  }
+  const pending = pendingSound(roster, rules)
+  for (const name of pending) {
+    const dates = roster.rows.filter(r => includes(r, name)).map(r => r.date).sort()
+    const labels = [...new Set(dates)].map(date => date.slice(-2) + '/' + date.slice(5,7))
+    warnings.add('A confirmar · ' + name + ' · ' + labels.join(', ') + '. Confirme a disponibilidade antes de divulgar.')
+  }
+  for (const name of roster.people) {
+    if (!pending.includes(name) && !confirmedForMonth(roster,name) && !members.some(p => p.name === name && !provisional(p))) {
+      warnings.add('Disponibilidade a confirmar · ' + name + '. Nenhuma data foi sugerida.')
+    }
   }
   return [...warnings]
 }

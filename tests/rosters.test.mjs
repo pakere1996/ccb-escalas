@@ -62,9 +62,9 @@ test('os serviços usam uma grafia única, inclusive nos registros vindos do Exc
   const label='Reunião de Jovens e Menores (R.J.M.)'
   for (const raw of ['rjm','R. J. M.',RJM,'reuniao de jovens e menores',label]) {
     assert.equal(serviceKey(raw),RJM)
-    assert.equal(serviceLabel(raw),label)
+    assert.equal(serviceLabel(raw),RJM)
   }
-  assert.equal(assignmentLabel({service:RJM,post:RJM,date:'2027-01-10',shift:'all'}),label+' · 10:00')
+  assert.equal(assignmentLabel({service:RJM,post:RJM,date:'2027-01-10',shift:'all'}),RJM+' · 10:00')
 })
 
 test('separar as colunas de domingo conserva os postos, exceções e nomes sem editar a base',()=>{

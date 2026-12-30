@@ -7,5 +7,5 @@ export const organOptions = ['Culto', 'R.J.M.', 'Ensaio local', 'Reunião de enc
 export type Slot = {post:string;name:string}
 export type ServiceRow = {id:string;date:string;service:string;time:string;slots:Slot[]}
 export type Restriction = {id:string;name:string;start:string;end:string;shift:Shift;service:string}
-export type Roster = {team:PanelTeam;generated?:boolean;organServices?:string[];month:string;people:string[];reserve:string;rows:ServiceRow[];blocks:Restriction[]}
+export type Roster = {team:PanelTeam;soundDays?:{name:string;weekdays:number[]}[];generated?:boolean;organServices?:string[];month:string;people:string[];reserve:string;rows:ServiceRow[];blocks:Restriction[]}
 export type Originals = Record<Team,Roster>

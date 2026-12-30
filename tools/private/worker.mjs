@@ -33,6 +33,10 @@ function time(value) {
 function roster(data, team, month) {
   const keys = ['team', 'month', 'people', 'reserve', 'rows', 'blocks']
   if (typeof data?.generated === 'boolean') keys.push('generated')
+  if (team === 'som' && list(data?.soundDays, 128, p =>
+    fields(p,['name','weekdays']) && text(p.name) && Array.isArray(data.people) && data.people.includes(p.name)
+    && list(p.weekdays,3,d => [0,1,4].includes(d)) && p.weekdays.length > 0 && new Set(p.weekdays).size === p.weekdays.length)
+    && new Set(data.soundDays.map(p=>p.name)).size === data.soundDays.length) keys.push('soundDays')
   if (team === 'organistas' && list(data?.organServices, 4, v =>
     ['Culto', 'R.J.M.', 'Ensaio local', 'Reunião de encarregados'].includes(v))) keys.push('organServices')
   return fields(data, keys)

@@ -52,7 +52,7 @@ export default function RotationPreview({roster, previous, rules, busy, failure,
             <span className="muted">{row.time||'Horário a confirmar'}</span>
             {owner && <span>Ensaio · {owner}</span>}
             {usesMonthlyPair(team,row) && <span>Dupla do mês · {result.reserve||'A definir'}</span>}
-            {row.slots.map((slot,i)=><span key={i}>{slot.post} · {slot.name||'Vaga'}</span>)}
+            {row.slots.map((slot,i)=><span key={i}>{slot.post!==row.service&&slot.post+' · '}{slot.name||'Vaga'}</span>)}
             {draftWarnings(result,row).map(w=><span className="jp-issue" key={w}>{w}</span>)}
           </div>
         })}

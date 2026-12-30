@@ -53,7 +53,7 @@ export function Modal({title,onClose,children}:{title:string;onClose:()=>void;ch
   return <Dialog open onOpenChange={open=>{if(!open && !state?.busy) onClose()}}>
     <DialogPortal>
       <DialogOverlay/>
-      <Content className="fixed left-1/2 top-1/2 z-50 grid max-h-[92dvh] w-[94%] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-2xl border bg-background p-5 shadow-lg sm:p-7"
+      <Content className="fixed left-1/2 top-1/2 z-50 grid grid-cols-1 max-h-[92dvh] w-[94%] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-2xl border bg-background p-5 shadow-lg sm:p-7"
         onInteractOutside={e => { if (state?.stale || state?.busy || state?.failure) e.preventDefault() }}>
         <DialogHeader><DialogTitle className="pr-10 text-left text-xl">{title}</DialogTitle>
           <DialogDescription className="sr-only">Confira os dados antes de continuar.</DialogDescription>
