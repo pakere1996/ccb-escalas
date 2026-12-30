@@ -12,6 +12,23 @@ node --test supabase/tests/database.test.mjs
 
 O teste cria PostgreSQL em memória com PGlite. Usa duas congregações fictícias, simula somente a identidade da sessão e os papéis do Supabase e testa as consultas como `authenticated` e `anon`. Também importa a demonstração do cliente, realiza edições e testa uma instalação com as tabelas históricas. O teste não usa chaves, SMTP, tráfego de rede ou o banco ativo. PostgREST, sessão real, convites e entrega de códigos precisam de verificação separada no ambiente de homologação.
 
+## Conferência antes da homologação
+
+Escolha o projeto de testes pelo identificador no painel do Supabase. Em uma conexão com permissão de leitura, execute o arquivo inteiro [diagnostico.sql](diagnostico.sql) **antes** de considerar a migração. Ele consulta somente metadados e devolve uma linha. Nenhum integrante, e-mail, token ou texto de função faz parte do resultado.
+
+| Resultado | Próxima conferência |
+| --- | --- |
+| `sem_tabelas_ccb` | Confira a identidade do projeto, os papéis do Supabase e a presença de Auth. A ausência das tabelas procuradas não garante que o banco esteja vazio. |
+| `legado_reconhecido` | Compare a estrutura histórica, o gatilho de Auth e as integrações com o banco. A migração altera o acesso à API antiga. |
+| `etapa_1_detectada` | Compare as migrações aplicadas e as permissões. Evite reaplicar a criação das tabelas. |
+| `legado_parcial_ou_divergente` ou `etapa_1_parcial_ou_divergente` | Identifique as diferenças antes de qualquer escrita. |
+
+Confira as listas de divergências e os privilégios de coluna. Uma lista nula significa que o diagnóstico não encontrou casos para aquele item. A contagem das políticas, gatilhos e colunas não comprova que as definições sejam equivalentes. Teste as permissões com perfis fictícios no projeto isolado.
+
+Para configurar o cliente de testes, use um arquivo `.env.local` ignorado pelo Git. Preencha `VITE_SUPABASE_URL` com a URL do projeto e `VITE_SUPABASE_PUBLISHABLE_KEY` com a chave publicável desse projeto. O nome anterior `VITE_SUPABASE_ANON_KEY` continua aceito para a chave pública antiga. Mantenha a outra variável de chave vazia. O servidor de desenvolvimento e o build verificam o formato antes de disponibilizar o aplicativo. Essa verificação não autentica a chave. Nunca grave senhas, chaves secretas ou credenciais de administração em variáveis `VITE_*`.
+
+Cada projeto e congregação usa uma sessão separada no navegador. Após a mudança da identificação da sessão para a versão 2, entre novamente. Para o piloto, teste a entrada de uma conta previamente cadastrada, o recebimento do código, a troca de usuário no mesmo aparelho e a saída local. Um link de acesso deve ser aberto no navegador onde o acesso foi solicitado. Os testes automáticos simulam as respostas do serviço de autenticação e não enviam e-mails.
+
 ## Antes de qualquer aplicação externa
 
 1. Identifique o projeto e compare tabelas, colunas, funções, gatilhos de Auth, políticas, privilégios, dependências e histórico de migrações. Prepare uma cópia de segurança e ensaie a restauração em ambiente isolado. Verifique também se outros consumidores usam as tabelas antigas.

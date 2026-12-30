@@ -21,7 +21,10 @@
   small { font-size:.82rem; }
 }
 /* Shared application shell, independent from generated utility variants. */
-  .layout { min-height:100dvh; }
+  .layout { min-height:100dvh; overflow-wrap:anywhere; }
+  /* Radix renders the dialog outside the layout. Let long titles wrap inside its grid. */
+  [role="dialog"].grid { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+  [role="dialog"].grid > * { min-width:0; }
   .mobile,.scrim {display:none}
   .layout aside {
     position:fixed; inset:0 auto 0 0; width:244px; overflow:auto;
@@ -49,7 +52,7 @@
   .field input,.field select,.field textarea {width:100%}
   .line,.split,.sandbox { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
   .split,.sandbox { justify-content:space-between; }
-  .split>*, .line>*,.stack>* { min-width:0; overflow-wrap:anywhere; }
+  .split>*, .line>*,.stack>*,.sandbox>*,.hero>div { min-width:0; overflow-wrap:anywhere; }
   .grid2 { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:18px; align-items:start; }
   .sandbox { font-size:.86rem; background:#fff4dc; color:#694912; padding:7px 13px; border-radius:12px; font-weight:600; }
   .sandbox select { max-width:100%; background:#fffaf0; border-color:#ecdcb9; font-size:.88rem; padding:5px 8px; min-height:34px; }
@@ -84,9 +87,9 @@
   .badge.warn,.notice { color:#704b13; background:#fff5dd; }
   .notice {padding:12px 15px; border-radius:11px; font-size:.92rem; }
   .empty { display:flex; flex-direction:column; text-align:center; align-items:center; justify-content:center; gap:12px; min-height:146px; border-radius:14px; color:#506c64; background:#f6f9f8; padding:20px; }
-  .calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; text-align:center; }
-  .calendar small { color:#56736a; font-weight:600; padding:5px 0; }
-  .calendar button { font-size:.96rem; border-radius:12px; min-height:44px; background:#f5f8f7; position:relative; font-weight:500; }
+  .calendar { display:grid; container-type:inline-size; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; text-align:center; }
+  .calendar small { font-size:min(.82rem,5.7cqi); color:#56736a; font-weight:600; padding:5px 0; }
+  .calendar button { min-width:0; font-size:min(.96rem,10cqi); line-height:1.2; padding-block:6px 10px; border-radius:12px; min-height:44px; background:#f5f8f7; position:relative; font-weight:500; }
   .calendar button:hover,.calendar button[aria-pressed=true] { box-shadow:inset 0 0 0 2px #0b7a66; }
   .calendar button.off { color:#84958f; background:white; }
   .calendar .blocked { color:#9b342c; background:#ffe9e5; }
@@ -105,7 +108,7 @@
     .layout aside .brand {display:none}
     .scrim {display:block; position:fixed; inset:64px 0 0; z-index:25; background:#0b24244d; }
     .mobile { position:sticky; top:0; z-index:35; display:flex; align-items:center; justify-content:space-between; background:#103e3a; color:white; height:64px; padding:0 16px; }
-    .mobile .brand { margin:0; font-size:1.15rem; }
+    .mobile .brand { margin:0; min-width:0; font-size:min(1.15rem,8vw); line-height:1.2; }
     .mobile button { padding:10px; }
     .layout main { margin:0; padding:16px; }
   }
@@ -117,14 +120,21 @@
     .hero .line button {width:100%}
     .page-head { padding:20px 4px 15px; gap:14px; }
     .toolbar { width:100%; gap:7px; }
-    .toolbar select { flex:1; min-width:88px; padding-inline:6px; }
-    .period { flex:2; }
-    .period label { min-width:120px; font-size:.86rem; }
-    .period button { padding-inline:10px; }
+    /* Use the controls' preferred widths when wrapping, including both 44px month arrows. */
+    .toolbar select { flex:1 1 8.75rem; min-width:0; padding-inline:6px; }
+    .period { flex:2 1 calc(8.25rem + 90px); min-width:0; }
+    .period label { min-width:0; font-size:.86rem; }
+    .period input { inset:50% 0 auto; transform:translateY(-50%); height:100%; }
+    .period button { flex:none; min-width:44px; padding-inline:0; }
     .sandbox { gap:5px; }
     .sandbox select {width:100%}
     .calendar {gap:3px}
     .calendar button { min-height:41px; }
     .filters .field { min-width:120px; }
     .record {padding:13px}
+  }
+  @media(max-width:24em){
+    [role="dialog"].grid { padding-inline:14px; }
+    .panel,.hero { padding-inline:12px; }
+    .action,.secondary,.danger { padding-inline:10px; }
   }

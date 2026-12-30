@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { tableKeys, type Table } from '@/types/database'
 import type { Command, Data, Person, Workspace } from '@/types/model'
-import { demo, supabase } from '@/lib/supabase'
+import { demo, supabase, orgId } from '@/lib/supabase'
 import { mutation } from '@/lib/mutation'
 
 async function rows(table:Table,org:string) {
@@ -22,9 +22,10 @@ async function rows(table:Table,org:string) {
 async function load(user:string):Promise<Workspace> {
   if(import.meta.env.DEV&&demo) return (await import('@/lib/demo')).readDemo(user)
   let peopleQuery=supabase!.from('ccb_people').select('*').eq('user_id',user).eq('active',true)
-  if(import.meta.env.VITE_CCB_ORG_ID) peopleQuery=peopleQuery.eq('org_id',import.meta.env.VITE_CCB_ORG_ID)
+  if(orgId) peopleQuery=peopleQuery.eq('org_id',orgId)
   const {data:me,error}=await peopleQuery.single<Person>()
-  if(error||!me) throw Error('Conta sem vínculo ativo ou congregação não definida. Procure o responsável.')
+  if(error && error.code !== 'PGRST116') throw error
+  if(!me) throw Error('Conta sem vínculo ativo ou congregação não definida. Procure o responsável.')
   const {data:org,error:orgError}=await supabase!.from('ccb_orgs').select('name').eq('id',me.org_id).single()
   if(orgError) throw orgError
   const entries=await Promise.all(tableKeys.map(async t=>[t, t==='audit'&&!me.admin ? [] : await rows(t,me.org_id)]))

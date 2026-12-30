@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import dyadComponentTagger from "@dyad-sh/react-vite-component-tagger";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { publicProject } from "./src/lib/publicProject";
 import { fileURLToPath } from "node:url";
 
 export default defineConfig(() => ({
@@ -13,7 +14,16 @@ export default defineConfig(() => ({
     include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
     exclude: ["@electric-sql/pglite"],
   },
-  plugins: [dyadComponentTagger(), react()],
+  plugins: [
+    {
+      name: "ccb-public-config",
+      configResolved({ env }) {
+        // Stop before serving or bundling client code with a privileged key.
+        publicProject(env)
+      },
+    },
+    dyadComponentTagger(), react(),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

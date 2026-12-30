@@ -6,7 +6,7 @@ A escala oficial continua no Excel e a divulgação pelo WhatsApp segue manual. 
 
 ## Executar a simulação local
 
-Use Node.js 24 e pnpm. Para iniciar sem credenciais, deixe `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` ausentes tanto no ambiente quanto nos arquivos `.env*`. Na raiz do projeto, execute
+Use Node.js 24 e pnpm. Para iniciar sem credenciais, deixe `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_ANON_KEY` e `VITE_CCB_ORG_ID` vazias ou ausentes tanto no ambiente quanto nos arquivos `.env*`. Na raiz do projeto, execute
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
@@ -18,6 +18,8 @@ pnpm dev
 3. Use o seletor no topo da página para alternar entre contas fictícias. Faça os testes na mesma aba. Recarregar a página apaga as alterações da simulação.
 
 A demonstração funciona somente no servidor de desenvolvimento em endereço de loopback. O banco roda em memória no navegador com PGlite. Use apenas dados fictícios, inclusive nos arquivos de teste.
+
+Para conectar uma instalação de testes, siga a [conferência antes da homologação](supabase/README.md#conferência-antes-da-homologação). O diagnóstico inicial lê somente a estrutura do banco.
 
 ## Fluxos para conferir
 
