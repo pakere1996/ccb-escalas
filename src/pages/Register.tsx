@@ -73,7 +73,7 @@ function PersonForm({ person, me, data, busy, save, onSaved }: PersonFormProps) 
         </label>}
       </>}
     <button type="submit" className="action" disabled={busy || !name || !!badId}>
-      {person ? 'Salvar cadastro' : 'Criar e definir vínculos'}
+      {person ? 'Salvar cadastro' : 'Salvar e escolher equipe'}
     </button>
   </form>
 }
@@ -111,8 +111,8 @@ function Links({ person, data, busy, save }: LinksProps) {
         onChange={e => setMember({ ...member, manager: e.target.checked })} />
       Responsável pela equipe
     </label>
-    <p className="muted">{member.manager ? 'Durante a vigência, poderá consultar as respostas dos integrantes desta equipe.' :
-      'A pessoa participa da equipe e confirma a disponibilidade mensal durante a vigência.'}</p>
+    <p className="muted">{member.manager ? 'Poderá consultar as indisponibilidades da equipe enquanto for responsável.' :
+      'A pessoa participa do rodízio e pode informar quando não puder atender.'}</p>
     <div className="line">
       <button type="submit" className="action" disabled={busy || !!invalid}>Salvar vínculo</button>
       <button type="button" className="secondary" onClick={() => setMember(null)} disabled={busy}>Voltar</button>
@@ -190,7 +190,7 @@ export default function Register({ data, me, month, save, busy, org }: ScreenPro
 
   return <div className="stack">
     <div className="split">
-      <div><h2>Cadastros</h2><p className="muted">Pessoas da congregação e vínculos em {label(month)}</p></div>
+      <div><h2>Cadastros</h2><p className="muted">Equipes e acessos em {label(month)}. Para participar do rodízio, basta ter o cadastro e a ficha da equipe.</p></div>
       <button type="button" className="action" disabled={busy} onClick={() => setEditor({ view: 'profile' })}>
         <UserPlus size={18} aria-hidden /> Nova pessoa
       </button>
@@ -217,7 +217,7 @@ export default function Register({ data, me, month, save, busy, org }: ScreenPro
             <option value="">Todas as pessoas</option>
             <option value="active">Ativas</option>
             <option value="inactive">Inativas</option>
-            <option value="pending">Convite pendente</option>
+            <option value="pending">Sem acesso individual</option>
           </select>
         </label>
       </div>
@@ -229,7 +229,7 @@ export default function Register({ data, me, month, save, busy, org }: ScreenPro
         <div className="min-w-0">
           <h3 className="font-semibold break-words">{p.name}{p.id === me.id && ' (você)'}
             {p.admin && <span className="badge ml-2">Admin</span>}</h3>
-          <p className="muted">{!p.active ? 'Cadastro inativo' : p.user_id ? 'Conta vinculada' : 'Convite pendente'}</p>
+          <p className="muted">{!p.active ? 'Cadastro inativo' : p.user_id ? 'Conta vinculada' : 'Sem acesso individual'}</p>
           {(members.length > 0 || degrees.length > 0) && <div className="line mt-2">
             {degrees.map(g => <span key={g.id} className="badge">{grades[g.grade]}</span>)}
             {members.map(m => <span key={m.id} className="badge">{teamNames[m.team]}{m.manager && ' · Responsável'}</span>)}
@@ -248,7 +248,7 @@ export default function Register({ data, me, month, save, busy, org }: ScreenPro
       <div className="stack">
         <div><small className="eyebrow">Comum</small><h3>{org}</h3></div>
         <div><h3>Acesso ao aplicativo</h3>
-          <p>{!selected.active ? 'Cadastro inativo' : !selected.user_id ? 'Convite pendente' : 'Conta vinculada'}</p>
+          <p>{!selected.active ? 'Cadastro inativo' : !selected.user_id ? 'Sem acesso individual' : 'Conta vinculada'}</p>
           <p>{selected.admin ? 'Administrador do aplicativo' : 'Acesso conforme vínculos'}</p>
         </div>
         <div><h3>Graus na congregação</h3>

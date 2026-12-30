@@ -8,7 +8,7 @@ import { selectedPeriod, periodDays, hasOccurrence } from '@/lib/multipleDays'
 import { current, describe, fmt, label, monthOf, nameOf, patterns, responseLabels, scope, shortDays, stamp, statusFor } from '@/lib/logic'
 import { services, shifts, teamNames, type Block, type Membership, type ScreenProps, type Team } from '@/types/model'
 
-type Props = ScreenProps & { member?: Membership; controls?:ReactNode; openExchange?: (team: Team, month: string, slotId?: string) => void }
+type Props = ScreenProps & { member?: Membership; initialDate?:string; controls?:ReactNode; openExchange?: (team: Team, month: string, slotId?: string) => void }
 type Editor = { block:Block; create:boolean; initialDates?:string[] }
 function toggleDay(dates:string[],date:string) {
   return dates.includes(date)?dates.filter(d=>d!==date):[...dates,date].sort()
@@ -19,19 +19,22 @@ function dayList(dates:string[]) {
 
 export default function Dashboard(props:Props) {
   const {data,me,team,month,busy,save}=props
-  const member=props.member??data.memberships.find(m=>m.person_id===me.id&&m.team===team)
+  const member=props.member??data.memberships.find(m=>m.org_id===me.org_id&&m.person_id===me.id&&m.team===team)
   const [editor,edit]=useState<Editor|null>(null)
   const [cancel,setCancel]=useState<Block|null>(null)
   const [confirm,setConfirm]=useState(false)
-  const [selection,pick]=useState<string[]>([])
+  const [selection,pick]=useState<string[]>(()=>{
+    const date=props.initialDate
+    return date && member && current(member,date) && daysOf(month).includes(date)?[date]:[]
+  })
   const [receipt,setReceipt]=useState('')
   const selected=selection.length===1?selection[0]:''
-  if(!member || (me.id!==member.person_id&&!me.admin)) return <Empty>Sem vínculo disponível.</Empty>
+  if(!member || member.org_id!==me.org_id || member.team!==team || (me.id!==member.person_id&&!me.admin)) return <Empty>Sem vínculo disponível.</Empty>
   if(!activeInMonth(member,month))return <div className="stack">
     {props.controls}<Empty>Seu vínculo com esta equipe não inclui este mês.</Empty>
     {!props.member && <TeamActivity {...props}/>}
   </div>
-  const all=data.blocks.filter(b=>b.membership_id===member.id&&!b.cancelled).sort((a,b)=>a.starts_on.localeCompare(b.starts_on))
+  const all=data.blocks.filter(b=>b.org_id===me.org_id&&b.membership_id===member.id&&!b.cancelled).sort((a,b)=>a.starts_on.localeCompare(b.starts_on))
   const days=daysOf(month).filter(d=>current(member,d))
   const visible=all.filter(b=>activeInMonth(b,month))
   const active=visible.filter(b=>days.some(d=>applies(b,d)))
@@ -49,34 +52,29 @@ export default function Dashboard(props:Props) {
   }
   async function finish(){
     if(await save({table:'confirmations',row:{id:confirmed?.id||crypto.randomUUID(),org_id:me.org_id,
-      month,membership_id:member!.id,confirmed_at:'',needs_review:false}},'Resposta do mês registrada.')){
+      month,membership_id:member!.id,confirmed_at:'',needs_review:false}},'Disponibilidade confirmada.')){
       setConfirm(false)
-      setReceipt('Resposta de '+label(month)+' registrada.')
+      setReceipt('Disponibilidade de '+label(month)+' confirmada.')
     }
   }
   const who=nameOf(data,member.person_id)
   const actionHint=selected?' em '+fmt(selected):selection.length?' · '+selection.length+' dias':''
   const summary=<section className="availability panel stack">
     {props.controls}
-    <div className="split">
-      <h2>Minha disponibilidade</h2>
-      <span className={'badge '+(reviewed?'ok':'warn')}>{reviewed?'Confirmado':status==='review'?'Revisar':'Pendente'}</span>
-    </div>
-    <p className="muted">{reviewed?'Confirmado em '+stamp(confirmed.confirmed_at)+' · '+responseLabels[status]:
-      active.length?'Confira as restrições e confirme sua resposta.':'Em quais dias você não pode atender?'}</p>
+    <h2>{props.member ? who : 'Minha disponibilidade'}</h2>
+    <p className="muted">{props.member
+      ? 'Marque apenas os dias em que a pessoa não pode atender. Seu nome ficará no histórico.'
+      : 'Só avise quando não puder atender. Suas regras habituais continuam valendo.'}</p>
     <button className="action" disabled={busy} onClick={newBlock}><CirclePlus aria-hidden/>Informar indisponibilidade{actionHint}</button>
-    {!reviewed&&<button className="secondary" disabled={busy || !!selection.length} onClick={()=>setConfirm(true)}>
-      <CheckCircle2 aria-hidden/>{active.length?'Confirmar meu mês':'Posso atender o mês todo'}
-    </button>}
     {!!selection.length && <p className="muted">Seleção ainda não salva. Confira os dias no calendário.</p>}
     {receipt && <p className="receipt" role="status"><CheckCircle2 aria-hidden/>{receipt}</p>}
   </section>
   return <div className="stack">
-    {props.member?<><p className="notice">Resposta assistida para <strong>{who}</strong> · Sua autoria ficará no histórico.</p>{summary}</>:
+    {props.member ? summary :
       <div className="grid2 overview"><TeamActivity {...props}/>{summary}</div>}
     <div className="grid2">
       <section id="datas" tabIndex={-1} className="panel stack">
-        <div className="split"><h2>Meu calendário</h2><span className="badge">{marked.length} {marked.length===1?'dia marcado':'dias marcados'}</span></div>
+        <div className="split"><h2>{props.member?'Calendário':'Meu calendário'}</h2><span className="badge">{marked.length} {marked.length===1?'dia com restrição':'dias com restrição'}</span></div>
         <strong className="eyebrow">{teamNames[team]} · {label(month)}</strong>
         <p className="muted">Escolha um ou mais dias. Toque de novo para desmarcar.</p>
         <CalendarGrid month={month} selected={selection} disabled={busy} cell={d=>{
@@ -102,24 +100,34 @@ export default function Dashboard(props:Props) {
               }
             }}>{busy?'Salvando…':'Liberar só este dia'}</button>}</div>)}
           <button className="action" onClick={newBlock} disabled={busy}>
-            {selected?'Adicionar em '+fmt(selected):'Adicionar restrição para '+selection.length+' dias'}
+            {selected?'Informar em '+fmt(selected):'Informar para '+selection.length+' dias'}
           </button>
         </div>}
       </section>
       <section className="panel stack">
-        <div className="split"><h2>Minhas restrições</h2><span className="badge">{active.length}</span></div>
+        <div className="split"><h2>{props.member?'Restrições de '+who:'Minhas restrições'}</h2><span className="badge">{visible.length}</span></div>
         {!visible.length&&<Empty>Nenhuma restrição informada para {label(month)}.</Empty>}
-        {visible.map(b=><article key={b.id} className="record stack">
-          <div className="line"><CalendarClock size={19}/><strong>{describe(b)}</strong></div>
-          <span>{scope(b)}</span>
-          <p className="muted">{days.filter(d=>applies(b,d)).length} dia(s) neste mês {b.ends_on===null?'· Sem data final':''}</p>
-          {!periodDays(b)&&b.excluded.map(d=><button key={d} className="text-button" disabled={busy} onClick={()=>save({table:'blocks',row:{...b,excluded:b.excluded.filter(v=>v!==d)}},'Dia incluído novamente.')}><RotateCcw/>Desfazer exceção de {fmt(d)}</button>)}
-          <div className="line">
-            <button className="secondary" onClick={()=>edit({block:b,create:false})}><PencilLine/>{b.starts_on===b.ends_on?'Editar':'Editar série'}</button>
-            <button className="danger" onClick={()=>setCancel(b)}><Trash2/>Cancelar</button>
-          </div>
-        </article>)}
-        <button className="text-button" disabled={busy} onClick={newBlock}><CirclePlus/>Adicionar restrição{actionHint}</button>
+        {visible.map(b=>{
+          const count=days.filter(d=>applies(b,d)).length
+          return <article key={b.id} className="record stack">
+            <div className="line"><CalendarClock size={19}/><strong>{describe(b)}</strong></div>
+            <span>{scope(b)}</span>
+            <p className="muted">{count} {count===1?'dia':'dias'} neste mês {b.ends_on===null?'· Sem data final':''}</p>
+            {!periodDays(b)&&b.excluded.map(d=><button key={d} className="text-button" disabled={busy} onClick={()=>save({table:'blocks',row:{...b,excluded:b.excluded.filter(v=>v!==d)}},'Dia incluído novamente.')}><RotateCcw/>Desfazer exceção de {fmt(d)}</button>)}
+            <div className="line">
+              <button className="secondary" onClick={()=>edit({block:b,create:false})}><PencilLine/>{b.starts_on===b.ends_on?'Editar':'Editar série'}</button>
+              <button className="danger" onClick={()=>setCancel(b)}><Trash2/>Cancelar</button>
+            </div>
+          </article>
+        })}
+        <details className="border-t pt-1">
+          <summary className="font-semibold text-primary">Confirmação mensal (opcional)</summary>
+          <p className="muted mb-2">{reviewed ? 'Confirmado em '+stamp(confirmed.confirmed_at)+' · '+responseLabels[status] :
+            status==='review' ? 'As restrições mudaram desde a última confirmação.' : 'A equipe pode montar a escala sem esta confirmação.'}</p>
+          {!reviewed && <button className="secondary" disabled={busy || !!selection.length} onClick={()=>setConfirm(true)}>
+            <CheckCircle2 aria-hidden/>{props.member ? 'Conferir disponibilidade' : active.length?'Confirmar meu mês':'Posso atender o mês todo'}
+          </button>}
+        </details>
       </section>
     </div>
     {editor&&<BlockEditor {...props} member={member} editor={editor} close={()=>edit(null)} saved={message=>{setReceipt(message);if(editor.create)pick([]);edit(null)}}/>}
@@ -129,17 +137,17 @@ export default function Dashboard(props:Props) {
       <div className="line"><button className="secondary" onClick={()=>setCancel(null)}>Manter</button>
         <button className="danger" disabled={busy} onClick={async()=>{if(await save({table:'blocks',row:{...cancel,cancelled:true}},'Restrição cancelada.')){setCancel(null);setReceipt('Restrição cancelada.')}}}>{busy?'Salvando…':'Confirmar cancelamento'}</button></div>
     </Modal>}
-    {confirm&&<Modal title="Revisar minha resposta" onClose={()=>setConfirm(false)}>
+    {confirm&&<Modal title="Conferir disponibilidade" onClose={()=>setConfirm(false)}>
       <p><strong>{who}</strong> · {teamNames[team]} · {label(month)}</p>
       {active.length?active.map(b=><div className="record" key={b.id}><strong>{describe(b)}</strong><p>{scope(b)}</p>
         <p className="muted">Dias de {label(month)} · {days.filter(d=>applies(b,d)).map(d=>d.slice(-2)).join(', ')}</p></div>):<p>Sem restrições neste mês.</p>}
-      <p className="muted">Suas regras permanentes continuam valendo. Você pode revisar a resposta se algo mudar.</p>
-      <button className="action" disabled={busy} onClick={finish}><Check/>{busy?'Salvando…':'Confirmar resposta'}</button>
+      <p className="muted">As regras permanentes continuam valendo. Esta confirmação é opcional.</p>
+      <button className="action" disabled={busy} onClick={finish}><Check/>{busy?'Salvando…':'Confirmar disponibilidade'}</button>
     </Modal>}
   </div>
 }
 
-function BlockEditor({editor,close,saved,member,month,save,busy,catalog}:Props & {
+function BlockEditor({editor,close,saved,member,month,save,busy,catalog,data}:Props & {
   editor:Editor; close:()=>void; saved:(message:string)=>void; member:Membership
 }){
   const [draft,set]=useState(editor.block)
@@ -161,11 +169,12 @@ function BlockEditor({editor,close,saved,member,month,save,busy,catalog}:Props &
   async function submit(event:FormEvent){
     event.preventDefault()
     if(error||empty||busy)return
-    const message='Restrição salva. '+describe(b)+' · '+scope(b)
+    const message='Indisponibilidade salva. '+describe(b)+' · '+scope(b)
     if(await save({table:'blocks',row:b,create:editor.create},message))saved(message)
   }
   return <Modal title={editor.create?'Informar indisponibilidade':'Editar restrição'} onClose={close}>
     <form onSubmit={submit} className="stack">
+      <p className="text-primary"><strong>{nameOf(data,member.person_id)}</strong> · {teamNames[member.team]}</p>
       <label className="field">Quando?
         <select value={mode} onChange={e=>{
           const next=e.target.value as typeof mode
@@ -186,14 +195,17 @@ function BlockEditor({editor,close,saved,member,month,save,busy,catalog}:Props &
         </select>
       </label>
       {multiple ? <>
-        <div className="split">
-          <strong className="first-letter:uppercase">{label(month)}</strong>
-          <button type="button" className="text-button" disabled={!dates.length} onClick={()=>selectDates([])}>Limpar seleção</button>
-        </div>
-        <p className="muted">Marque os dias em que não pode atender. Toque de novo para desmarcar.</p>
-        <CalendarGrid month={month} selected={dates}
-          cell={date=>current(member,date)?[]:['off','Fora do vínculo']}
-          select={date=>selectDates(prev=>toggleDay(prev,date))}/>
+        <details open={!editor.initialDates?.length}>
+          <summary className="font-semibold text-primary">{dates.length?'Alterar dias':'Escolher dias'}</summary>
+          <div className="split">
+            <strong className="first-letter:uppercase">{label(month)}</strong>
+            <button type="button" className="text-button" disabled={!dates.length} onClick={()=>selectDates([])}>Limpar seleção</button>
+          </div>
+          <p className="muted">Toque nos dias de indisponibilidade. Toque de novo para desmarcar.</p>
+          <CalendarGrid month={month} selected={dates}
+            cell={date=>current(member,date)?[]:['off','Fora do vínculo']}
+            select={date=>selectDates(prev=>toggleDay(prev,date))}/>
+        </details>
         <p className="font-semibold text-primary" role="status">{dates.length?'Dias selecionados · '+dayList(dates):'Selecione pelo menos um dia.'}</p>
       </> : <>
       <div className={single?'':'grid2'}>
@@ -214,9 +226,9 @@ function BlockEditor({editor,close,saved,member,month,save,busy,catalog}:Props &
           <option value="">Todos os serviços</option>{Array.from(new Set([...services,...(catalog?.[member.team]??[]),...(draft.service?[draft.service]:[])])).map(s=><option key={s} value={s}>{s}</option>)}
         </select></label></div>
       {b.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
-      <label className="line"><input type="checkbox" checked={b.uncertain} onChange={e=>update({uncertain:e.target.checked})}/>Ainda preciso confirmar</label>
+      <label className="line"><input type="checkbox" checked={b.uncertain} onChange={e=>update({uncertain:e.target.checked})}/>A confirmar</label>
       {empty?null:error?<p role="alert">{error}</p>:<p className="notice"><strong>{describe(b)}</strong><br/>Dias afetados em {label(first)} · {preview.map(d=>d.slice(-2)).join(', ')||'Nenhum'}</p>}
-      <button className="action" type="submit" disabled={empty||!!error||busy}><Ban/>{busy?'Salvando…':'Salvar restrição'}</button>
+      <button className="action" type="submit" disabled={empty||!!error||busy}><Ban/>{busy?'Salvando…':'Salvar indisponibilidade'}</button>
     </form>
   </Modal>
 }

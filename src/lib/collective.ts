@@ -84,11 +84,15 @@ export function collectiveInput(data:Data,org:string,month:string,config:Configu
   const previous=fromSnapshot(team,last,links,snap)
   const dates=daysOf(month)
   const eligible=links.filter(l=>l.enabled&&activeInMonth(l,month))
+  const blockedMembers=new Set<string>()
   for(const link of eligible) {
     const blocks=data.blocks.filter(b=>b.org_id===org&&b.membership_id===link.id&&!b.cancelled)
     for(const date of dates){
       if(date<link.starts_on||link.ends_on&&date>link.ends_on)roster.blocks.push({name:link.name,id:link.id+date,start:date,end:date,shift:'all',service:''})
-      for(const b of blocks)if(applies(b,date))roster.blocks.push({name:link.name,id:b.id+date,start:date,end:date,shift:b.shift,service:b.service??''})
+      for(const b of blocks)if(applies(b,date)){
+        if(date>=link.starts_on&&(!link.ends_on||date<=link.ends_on))blockedMembers.add(link.id)
+        roster.blocks.push({name:link.name,id:b.id+date,start:date,end:date,shift:b.shift,service:b.service??''})
+      }
     }
   }
   const pending:string[]=[]
@@ -120,7 +124,7 @@ export function collectiveInput(data:Data,org:string,month:string,config:Configu
   const rules=rulesWithProfiles(defaultRules(last),setup)
   const access=effectiveServices(config.access,roster.people,rules)
   const current=data.snapshots.find(s=>s.org_id===org&&s.month===month&&s.team===team)
-  return {roster,generation,setup,links,pending,access,rules:selectedRules(rules,access),previous,current}
+  return {roster,generation,setup,links,pending,access,rules:selectedRules(rules,access),previous,current,blocked:blockedMembers.size}
 }
 
 function shiftOf(row:ServiceRow):Shift{

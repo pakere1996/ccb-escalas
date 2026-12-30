@@ -2,11 +2,39 @@ import { isDate } from './calendar.ts'
 import { datesForRule } from './dyad.ts'
 import { meeting, newService, regularServices, rehearsal, serviceOrder, sundayMeeting } from './draft.ts'
 import { RJM, RJM_TIME, serviceKey } from './services.ts'
-import { activePosts, postKey, type FixedRule, type TeamSetup } from './teamSetup.ts'
+import { activePosts, defaultSetup, postKey, type FixedRule, type TeamSetup } from './teamSetup.ts'
 import type { Roster, ServiceRow } from '../types/draft.ts'
 
 export function fixedRule(id: string, service: string, weekday: number, time: string, ordinal = 0): FixedRule {
   return { id, service, weekday, time, ordinal, active: true, interval: 1, start: '', end: '', excluded: [], posts: [] }
+}
+
+// Uma data avulsa usa o mesmo formato das recorrências no painel e no banco.
+export function onSingleDate(rule:FixedRule, date:string):FixedRule {
+  const weekday=isDate(date)?new Date(date+'T00:00:00Z').getUTCDay():0
+  return {...rule,start:date,end:date,weekday,interval:1,ordinal:0,excluded:[]}
+}
+
+export function singleDate(rule:FixedRule) {
+  return rule.start===rule.end && isDate(rule.start) && !rule.ordinal &&
+    rule.interval===1 && !rule.excluded.length &&
+    new Date(rule.start+'T00:00:00Z').getUTCDay()===rule.weekday
+}
+
+export function conflictsWithRule(rule:FixedRule, rules:FixedRule[]) {
+  if(!rule.active)return false
+  return rules.some(other=>{
+    if(other.id===rule.id||!other.active||other.time!==rule.time||
+       serviceKey(other.service)!==serviceKey(rule.service)||other.weekday!==rule.weekday)return false
+    const date=singleDate(rule)?rule.start:singleDate(other)?other.start:''
+    if(date){
+      const month=date.slice(0,7)
+      return fixedDates(month,other).includes(date)&&fixedDates(month,rule).includes(date)
+    }
+    return rule.ordinal===other.ordinal&&rule.interval===other.interval&&rule.start===other.start&&
+      rule.end===other.end&&rule.excluded.length===other.excluded.length&&
+      rule.excluded.every(d=>other.excluded.includes(d))
+  })
 }
 
 export function defaultFixedRules(roster: Roster): FixedRule[] {
@@ -94,6 +122,44 @@ export function ruleIssue(rule: FixedRule, setup: TeamSetup): string {
   return ''
 }
 
+function standardRow(team:Roster['team'], date:string, service:string) {
+  const row = service===RJM ? sundayMeeting(team,date) : newService(team,date,service==='Culto extra'||service===meeting)
+  if(team==='porteiros'&&service==='Mocidade')row.slots=row.slots.slice(0,4)
+  return row
+}
+
+// Uma mesma regra sempre usa o mesmo dia da semana. Mesmo quando o mês não
+// tem a ocorrência escolhida, o primeiro dia equivalente dá os postos reais.
+export function fixedCoverage(month:string, setup:TeamSetup, rule:FixedRule) {
+  const team=setup.team
+  const service=serviceKey(rule.service)
+  const pair=team==='porteiros'&&service===RJM&&!rule.posts.length
+  const posts=rule.posts.map(entry=>({...entry}))
+  if(!posts.length&&!pair){
+    const date=datesForRule(month+'-01',{dia_semana:rule.weekday,ordinal:1})[0]
+    const base=defaultSetup(team).roles[0].posts
+    for(const slot of standardRow(team,date,service).slots){
+      const postId=base.find(p=>postKey(p)===slot.post)!.id
+      const current=posts.find(p=>p.postId===postId)
+      if(current)current.count++
+      else posts.push({postId,count:1})
+    }
+  }
+  const total=pair?2:posts.reduce((sum,p)=>sum+p.count,0)
+  return {posts,total,pair}
+}
+
+export function setQuantity(posts:FixedRule['posts'],postId:string,count:number,standard:FixedRule['posts']=[]):FixedRule['posts'] {
+  if(count===0)return posts.filter(p=>p.postId!==postId)
+  if(posts.some(p=>p.postId===postId))return posts.map(p=>p.postId===postId?{postId,count}:p)
+  // Repor, por exemplo, a Central antes do Pátio mantém a ordem do ciclo.
+  const index=standard.findIndex(p=>p.postId===postId)
+  const before=index<0?-1:posts.findIndex(p=>standard.findIndex(q=>q.postId===p.postId)>index)
+  const next=posts.slice()
+  next.splice(before<0?posts.length:before,0,{postId,count})
+  return next
+}
+
 export function configuredCalendar(roster: Roster, setup: TeamSetup): ServiceRow[] {
   const { team, month } = roster
   if (setup.team !== team) throw Error('O calendário pertence a outra equipe.')
@@ -106,14 +172,12 @@ export function configuredCalendar(roster: Roster, setup: TeamSetup): ServiceRow
     if (issue) throw Error(rule.service + ' · ' + issue)
     const service = serviceKey(rule.service)
     for (const date of fixedDates(month,rule)) {
-      const row = service === RJM ? sundayMeeting(team,date) : newService(team,date,service === 'Culto extra' || service === meeting)
+      const row = standardRow(team,date,service)
       row.id = 'fixed-' + rule.id + '-' + date
       row.service = service
       row.time = rule.time
       if (rule.posts.length) {
         row.slots = rule.posts.flatMap(p => Array.from({length:p.count}, () => ({post:posts.get(p.postId)!, name:''})))
-      } else if (team === 'porteiros' && service === 'Mocidade') {
-        row.slots = row.slots.slice(0,4)
       }
       const key = date + ' ' + row.time + ' ' + service
       const other = events.get(key)

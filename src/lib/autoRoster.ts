@@ -23,6 +23,13 @@ export function emptyStandardRows(roster:Roster) {
     templates.some(t=>t.date===row.date && t.service===row.service && t.time===row.time && samePosts(row,t)))
 }
 
+// Use the same merging rules as the generator for the read-only monthly agenda.
+export function previewServices(input:Roster,setup:TeamSetup,access:ServiceAccess){
+  const copy=structuredClone(input)
+  completeCalendar(copy,[],activeSchedule(setup,access),true)
+  return copy.rows
+}
+
 function completeCalendar(roster: Roster, warnings: string[], setup?:TeamSetup, collective=false) {
   const { rows, team, month } = roster
   // Collective reports are additional events, never edits to the usual times.

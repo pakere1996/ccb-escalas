@@ -32,7 +32,7 @@ export default function Login({start}:{start:(id:string)=>void}){
       <form onSubmit={submit} className="stack" aria-busy={busy}>
         {step?<><p role="status">Confira a caixa de entrada e o spam de <strong>{email}</strong>. Se recebeu um link, abra-o neste navegador.</p>
           <label className="field">Código recebido<input autoFocus type="text" disabled={busy} inputMode="numeric" autoComplete="one-time-code" value={token} onChange={e=>setToken(e.target.value.trim())} required pattern="[0-9]{6,10}"/></label></>:
-          <><p className="muted">Entre com seu e-mail cadastrado para informar sua disponibilidade e consultar a escala.</p>
+          <><p className="muted">Entre com seu e-mail cadastrado para acessar as escalas da sua equipe.</p>
           <label className="field">E-mail<input type="email" disabled={busy} autoCapitalize="none" spellCheck={false} autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="seu@email.com"/></label></>}
         {error&&<p role="alert">{error}</p>}
         <button type="submit" className="action" disabled={busy}>{step?<KeyRound/>:<Mail/>}{busy?'Aguarde…':step?'Entrar':'Receber acesso por e-mail'}<ArrowRight/></button>

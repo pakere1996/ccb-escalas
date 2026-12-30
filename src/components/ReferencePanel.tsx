@@ -1,7 +1,8 @@
 import { assignmentLabel, serviceLabel } from '@/lib/services'
 import { useState } from 'react'
 import { FileUp, ShieldAlert, TriangleAlert } from 'lucide-react'
-import { Empty, Modal } from '@/components/Shared'
+import { Link, useLocation } from 'react-router-dom'
+import { Modal } from '@/components/Shared'
 import { type conflicts, fmt, label, nameOf, stamp } from '@/lib/logic'
 import { loadWire } from '@/lib/teamRpc'
 import { activePosts } from '@/lib/teamSetup'
@@ -105,16 +106,21 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
 }
 
 export default function ReferencePanel(props: Props) {
-  const { me, month, team, flags, gaps, snapshot } = props
-  return <section className="panel stack" id="conflitos" tabIndex={-1}>
-    <div className="split">
-      <h2>Conferência com a escala</h2>
-      <span className="badge">{snapshot ? snapshot.assignments.length + ' designações' : 'Escala não verificada'}</span>
+  const { me, month, team, flags, gaps, snapshot, data } = props
+  const { hash } = useLocation()
+  const names = new Map(data.memberships
+    .filter(m => m.org_id === me.org_id && m.team === team)
+    .map(m => [m.id,nameOf(data,m.person_id)]))
+  const dates = [...new Set(snapshot?.assignments.map(a => a.date))].sort()
+  return <section className="panel stack" id="referencia" tabIndex={-1}>
+    <div className="split" id="conflitos" tabIndex={-1}>
+      <h2>Escala de {label(month)}</h2>
+      {snapshot && <span className="badge">{snapshot.assignments.length} designações</span>}
     </div>
     {snapshot ? <div className="space-y-2">
-      <p className="text-sm break-words">Última leitura em {stamp(snapshot.updated_at)} · {snapshot.version}</p>
+      <p className="muted text-sm">Salva em {stamp(snapshot.updated_at)} · {snapshot.version}</p>
       <Warnings items={snapshot.warnings}/>
-    </div> : <Empty>Falta a referência do Excel para {teamNames[team]} em {label(month)}.</Empty>}
+    </div> : <p className="muted">Ainda não há escala salva para {teamNames[team]} neste mês. Os avisos de indisponibilidade serão usados na montagem.</p>}
     {snapshot && flags.length > 0 && <div>
       <h3 className="line text-foreground"><ShieldAlert size={18}/>Conflitos e dúvidas ({flags.length})</h3>
       <ul className="divide-y">{flags.map((a, i) => <li key={i} className="split py-3 text-sm">
@@ -131,8 +137,26 @@ export default function ReferencePanel(props: Props) {
         <p>{message}</p>
       </li>)}</ul>
     </div>}
-    {snapshot && !flags.length && !gaps.length && <p>Nenhuma coincidência detectada nos dados comparados.</p>}
-    <p className="muted text-sm">Confira a versão no Excel e os postos de cada serviço. A comparação não valida a cobertura completa.</p>
-    {me.admin && <ReferenceImport {...props}/>}
+    {snapshot && !flags.length && !gaps.length && <p>Nenhum conflito encontrado com as indisponibilidades registradas.</p>}
+    {snapshot && <details open={hash === '#referencia'}>
+      <summary className="font-semibold text-primary">Ver escala salva</summary>
+      <p className="muted text-sm">Confira os postos antes de publicar. As trocas aceitas aparecem apenas na escala publicada.</p>
+      {dates.map(date => <div key={date} className="border-b py-3">
+        <strong>{fmt(date)}</strong>
+        <ul>{snapshot.assignments.filter(a => a.date === date).map((a,i) =>
+          <li className="split py-1 text-sm" key={i}>
+            <span className="muted">{assignmentLabel(a)}</span>
+            <strong>{names.get(a.membership_id) ?? 'Confira o cadastro'}</strong>
+          </li>)}
+        </ul>
+      </div>)}
+    </details>}
+    {me.admin && <>
+      <Link className="secondary" to="/montar">Montar escala</Link>
+      <details>
+        <summary className="font-semibold text-primary">Importar dados de uma escala</summary>
+        <ReferenceImport {...props}/>
+      </details>
+    </>}
   </section>
 }

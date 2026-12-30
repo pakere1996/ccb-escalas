@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { assignmentLabel } from '@/lib/services'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftRight, CalendarDays, RefreshCw } from 'lucide-react'
@@ -127,12 +128,13 @@ export default function MySchedule(props: ScreenProps & {slotId?:string}) {
     {agenda && !published && <section className="panel stack">
       <h2>Escala ainda não publicada</h2>
       {snapshot ? <>
-        <p>Referência {snapshot.version} · {snapshot.assignments.length} designações</p>
+        <p>Escala salva com {snapshot.assignments.length} {snapshot.assignments.length===1?'posto':'postos'}. Confira os nomes antes de publicar.</p>
+        <Link to="/montar/salvas" className="secondary self-start">Ver escala salva</Link>
         <button className="action self-start" disabled={waiting}
           onClick={() => setDialog({ kind: 'publish', updated: snapshot.updated_at })}>Publicar escala</button>
-      </> : <p className="muted">{me.admin
-        ? 'Importe a referência deste mês em Visão da equipe para publicar a escala.'
-        : 'Quando a escala estiver publicada, você poderá consultar suas datas e combinar trocas aqui.'}</p>}
+      </> : me.admin?<><p>Gere a escala e salve a prévia antes de publicar.</p>
+        <Link className="action self-start" to="/montar">Montar escala</Link></>:
+        <p className="muted">Quando a escala estiver publicada, você poderá consultar suas datas e combinar trocas aqui.</p>}
     </section>}
     {published && <>
       {!!incoming.length && <section className="panel stack">
@@ -140,7 +142,7 @@ export default function MySchedule(props: ScreenProps & {slotId?:string}) {
         <p className="muted">Ao aceitar, a escala das duas pessoas muda no aplicativo.</p>
         {incoming.map(proposal)}
       </section>}
-      <section className="panel stack">
+      {(!me.admin||mine.length>0)&&<section className="panel stack">
         <h2 className="line"><CalendarDays aria-hidden/>Minhas datas</h2>
         {mine.length ? <>
           <p className="muted">Você pode trocar datas futuras do mesmo serviço, posto e turno. A troca só vale quando a outra pessoa aceita.</p>
@@ -161,7 +163,7 @@ export default function MySchedule(props: ScreenProps & {slotId?:string}) {
               : <span className="muted">Sem outra data compatível</span>)}
           </li>)}</ul>
         </> : <Empty>Você não tem designações nesta equipe neste mês.</Empty>}
-      </section>
+      </section>}
       {!!sent.length && <section className="panel stack">
         <h2>Propostas enviadas ({sent.length})</h2>
         <p className="muted">Aguardando resposta</p>
@@ -178,7 +180,7 @@ export default function MySchedule(props: ScreenProps & {slotId?:string}) {
           </li>
         })}</ul>
       </details>}
-      <details className="panel">
+      <details className="panel" open={me.admin&&!mine.length}>
         <summary className="font-semibold">Escala da equipe</summary>
         <ul className="divide-y">{slots.map(slot => <li key={slot.id} className="py-3">
           <strong>{day(slot)} · {slot.name}</strong>{slot.mine && <span className="badge ml-2">Você</span>}

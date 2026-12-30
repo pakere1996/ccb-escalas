@@ -66,7 +66,7 @@ function Workspace({session}:{session:Session}){
         {(mine.length>0||props.me.admin)&&<Route path="/escala" element={<MySchedule {...props} slotId={slotId}/>}/>}
         {managed.length>0&&<Route path="/painel" element={<Admin {...props}/>}/>}
         {extras&&<Route path="/extras" element={<Events {...props} onMonthChange={onMonthChange}/>}/>}
-        {props.me.admin&&<><Route path="/montar" element={<Planner {...props}/>}/><Route path="/comum" element={<Common {...props}/>}/><Route path="/cadastros" element={<Register {...props}/>}/><Route path="/historico" element={<HistoryPage {...props}/>}/></>}
+        {props.me.admin&&<><Route path="/montar/:area?" element={<Planner {...props} onMonthChange={onMonthChange}/>}/><Route path="/comum" element={<Common {...props}/>}/><Route path="/cadastros" element={<Register {...props}/>}/><Route path="/historico" element={<HistoryPage {...props}/>}/></>}
         <Route path="/perfil" element={<Profile {...props} leave={session.leave}/>}/>
         <Route path="*" element={['/escala','/painel','/extras','/cadastros','/historico','/comum','/montar'].includes(pathname)?<Navigate to={home} replace/>:<NotFound/>}/>
       </Routes>

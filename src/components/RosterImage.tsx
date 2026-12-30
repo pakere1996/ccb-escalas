@@ -30,7 +30,8 @@ export default function RosterImage({roster,original,close,portaRules,soundRules
       if(original){
         blob=await original(roster.team)
       }else {
-        const pending=roster.month>'2027-01'?pendingSound(roster,soundRules??[]):[]
+        // Keep availability prompts on the administrator's screen in the collective app.
+        const pending=!congregation && roster.month>'2027-01'?pendingSound(roster,soundRules??[]):[]
         blob=await draftPng(roster,portaRules,pending,congregation)
       }
       if(!active)return
@@ -56,13 +57,13 @@ export default function RosterImage({roster,original,close,portaRules,soundRules
 
     {failed ? <p role="alert">Não foi possível gerar a imagem. Confira a conexão e os serviços.</p> :
       !image ? <p role="status">Preparando imagem…</p> : <>
-        <div className="min-w-0 overflow-auto rounded-lg border max-h-[62dvh]" tabIndex={zoom?0:undefined}>
+        <div className={'min-w-0 overflow-auto rounded-lg border '+(congregation?'max-h-[44dvh]':'max-h-[62dvh]')} tabIndex={zoom?0:undefined}>
           <img className={zoom?'w-[800px] max-w-none':'w-full'} src={image.url} alt={'Escala de '+title}/>
         </div>
         <button className="text-button" aria-pressed={zoom} onClick={()=>setZoom(!zoom)}>
           {zoom?'Mostrar imagem inteira':'Ampliar para conferir'}
         </button>
-        {!original&&<p className="muted">Confira os nomes e os horários antes de compartilhar a prévia.</p>}
+        {!original&&!congregation&&<p className="muted">Confira os nomes e os horários antes de compartilhar a prévia.</p>}
         <a className="action" href={image.url} download={image.file.name}><Download aria-hidden size={19}/>Baixar PNG</a>
         {navigator.canShare?.({files:[image.file]}) ? <button className="secondary" onClick={share}><Share2 aria-hidden/>Compartilhar imagem</button>
           : <p className="muted">Depois de baixar, anexe a imagem no grupo do WhatsApp.</p>}

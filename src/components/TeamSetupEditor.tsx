@@ -100,14 +100,14 @@ export default function TeamSetupEditor({ roster, setup, rules, save, busy, view
   return <section className="ts-editor" aria-label={people ? 'Cadastro de integrantes' : 'Cargos e postos'}>
     <div className="split">
       <h3>{people ? 'Disponibilidade habitual' : 'Cargos e postos'}</h3>
-      {people ? linkedOnly ? <span className="muted">Inclua vínculos em Cadastros</span> : <button type="button" className="text-button" disabled={locked} aria-haspopup="dialog"
+      {people ? linkedOnly ? null : <button type="button" className="text-button" disabled={locked} aria-haspopup="dialog"
         onClick={e => open(e.currentTarget, {kind:'person'})}><UserPlus aria-hidden/>Novo integrante</button> :
         <button type="button" className="text-button" disabled={locked || atLimit} aria-haspopup="dialog"
           onClick={e => open(e.currentTarget, {kind:'role'})}><Plus aria-hidden/>Novo cargo</button>}
     </div>
     {success && <p className="receipt" role="status"><Check aria-hidden/>{success}</p>}
     {people ? <>
-      <p className="muted">Toque no nome para ajustar os dias, turnos e postos. Em Tipos de serviço, escolha os serviços que cada pessoa pode atender.</p>
+      <p className="muted">Toque no nome para ajustar os dias, turnos e postos de cada pessoa.</p>
       {names.length >= 7 && <input type="search" aria-label="Buscar por nome" placeholder="Buscar por nome"
         value={query} onChange={e => setQuery(e.target.value)}/>}
       {!filtered.length && <p className="muted" role="status">{names.length ? 'Nenhum nome encontrado.' : 'Cadastre o primeiro integrante desta equipe.'}</p>}
@@ -115,7 +115,7 @@ export default function TeamSetupEditor({ roster, setup, rules, save, busy, view
         const profile = profileFor(setup,name,rules)
         const posts = availablePosts(setup,profile)
         const label = !profile.active ? 'Inativo' : !posts.length ? 'Sem posto ativo' :
-          setup.profiles.some(p => p.name === name) ? 'Personalizado' : linkedOnly ? 'Aguardando confirmação' : 'Padrão da equipe'
+          setup.profiles.some(p => p.name === name) ? 'Personalizado' : linkedOnly ? 'Configurar ficha' : 'Padrão da equipe'
         return <li key={name}>
           <button type="button" className="ts-row" aria-haspopup="dialog" disabled={locked}
             onClick={e => open(e.currentTarget,{kind:'person', name})}>

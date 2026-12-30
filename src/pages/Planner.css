@@ -1,8 +1,54 @@
-.planner-link{display:flex;align-items:center;gap:.9rem;padding:.9rem .25rem;border-bottom:1px solid #cdd4dc;text-align:left;color:#033d60}
-.planner-link span{display:grid;gap:.18rem;flex:1;min-width:0}
-.planner-link svg{flex-shrink:0;width:1.2rem}
-.planner-link small{color:#415b6a;line-height:1.5}
-.planner-link:hover{background:#edf5f8}
-.planner fieldset{min-width:0}
+.planner fieldset {min-width:0}
 .jp-plan>div{display:grid;padding:.7rem .25rem;gap:.3rem;border-top:1px solid #cdd4dc;overflow-wrap:anywhere}
 .jp-issue{color:#8b3210}
+.plan-home {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
+.plan-start {display:grid;gap:1rem;min-width:0;background:linear-gradient(170deg,#f3fbf8,white 12rem);border-color:#b3d6cc}
+.plan-title {display:flex;gap:.8rem;align-items:center}
+.plan-title h2 {color:#033d60;line-height:1.2;font-size:1.26rem}
+.plan-title p {font-size:.9rem;color:#415b6a;margin-top:.18rem}
+.calendar-mark,.task-icon {display:grid;place-items:center;flex:none;border-radius:12px;color:#033d60}
+.calendar-mark {width:3rem;height:3rem;background:#cce7df}
+.plan-start .generate {min-height:52px;font-size:1.02rem}
+.plan-hint {font-size:.875rem;line-height:1.45;color:#415b6a}
+.plan-source {display:flex;align-items:center;gap:.43rem;color:#49656c;font-size:.83rem;margin-top:-.55rem}
+.plan-source svg,.month-agenda svg,.task-list svg {flex-shrink:0}
+.plan-home summary {list-style:none;display:flex;gap:.5rem;align-items:center;font-weight:600;color:#033d60;cursor:pointer}
+.plan-home summary::-webkit-details-marker {display:none}
+.plan-home summary svg:last-child {margin-left:auto}
+.plan-home details[open]>summary svg:last-child {transform:rotate(90deg)}
+.month-agenda {border-top:1px solid #d5e1e4}
+.month-agenda summary {font-size:.92rem;min-height:50px}
+.month-agenda summary strong {font-size:.82rem;margin-left:auto}
+.month-agenda summary svg:last-child{margin-left:0}
+.month-agenda li,.saved-days li {padding:.7rem 0;border-top:1px solid #d9e3e8;color:#033d60}
+.month-agenda time,.saved-days time {font-weight:700;text-align:center;min-width:2.3rem;font-variant-numeric:tabular-nums}
+.month-agenda time small,.saved-days time small {display:block;font-weight:500}
+.month-agenda small,.saved-days small,.task-list small {color:#415b6a;font-size:.865rem;line-height:1.45}
+.saved-days li {display:flex;gap:1.2rem;align-items:flex-start}
+.saved-days p {color:#201e1e;line-height:1.6}
+.task-list.panel {padding:0 1rem}
+.task-list summary {gap:.7rem;min-height:54px;padding-inline:.45rem 0}
+.task-list details {border-top:1px solid #d9e3e8}
+.task-link {display:flex;align-items:center;min-height:72px;gap:.7rem;padding:.85rem 0;color:#033d60;line-height:1.35}
+.task-link > span:nth-child(2) {flex:1}
+.task-link+.task-link,.task-list details .task-link {border-top:1px solid #d9e3e8}
+.task-icon {width:2.45rem;height:2.45rem;background:#edf4f8}
+@media(hover:hover){.task-link:hover strong,.month-agenda summary:hover strong,.return-planner:hover{text-decoration:underline}}
+@container (min-width:49rem) {
+  .plan-home {grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:18px}
+  .plan-start {grid-row:span 2;gap:1.35rem}
+  .plan-start .generate {min-height:58px}
+  .task-list.panel {padding:0 1.35rem}
+}
+@container (max-width:22rem) {
+  .plan-start.panel {padding:15px}
+  .plan-title {gap:.55rem}
+  .plan-title p {font-size:.83rem}
+  .month-agenda summary {font-size:.86rem;gap:.35rem}
+  .task-list.panel {padding:0 .8rem}
+  .task-link {gap:.55rem}
+  .task-list small {font-size:.81rem}
+}
+@container (max-width:18rem) {
+  .calendar-mark,.task-icon,.month-agenda summary strong {display:none}
+}

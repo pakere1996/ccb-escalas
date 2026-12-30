@@ -1,20 +1,20 @@
 import { useState, useEffect, useRef } from 'react'
-import { House, CalendarDays,ArrowLeftRight,CalendarPlus2,ChartNoAxesCombined,ContactRound,History,Building2,LogOut,Users,Menu,X } from 'lucide-react'
+import { House,CalendarDays,ArrowLeftRight,CalendarPlus2,CalendarMinus2,ContactRound,History,Building2,LogOut,Users,Menu,X,ChevronLeft,ListChecks,FolderOpen } from 'lucide-react'
 import {useQuery} from '@tanstack/react-query'
 import { requestConfig } from '@/lib/teamRpc'
 import { Link,NavLink,useNavigate,useLocation } from 'react-router-dom'
 import { Content } from '@radix-ui/react-dialog'
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { demo, mobileDemo } from '@/lib/supabase'
-import { addMonth,today } from '@/lib/calendar'
-import { canManage,current,monthOf } from '@/lib/logic'
+import { initialMonth,plannerTitles } from '@/lib/planning'
+import { canManage,current } from '@/lib/logic'
 import { teamNames,teams,type ScreenProps,type Workspace,type Team,type Save } from '@/types/model'
 import { Brand,ConnectionNotice,Period } from '@/components/Shared'
 type Props=Workspace & {busy:boolean;save:Save;leave:()=>void;switchDemo:(s:string)=>void;userId:string;
   children:(context:{props:ScreenProps;mine:Team[];managed:Team[];extras:boolean;home:string;pathname:string;openExchange:(team:Team,month:string,slotId?:string)=>void;slotId?:string;controls:React.ReactNode;onMonthChange:(month:string)=>void})=>React.ReactNode
 }
 export default function Index({data,org,me,busy,save,leave,switchDemo,userId,children}:Props){
-  const [calendarMonth,setMonth]=useState(()=>addMonth(monthOf(today()),1))
+  const [calendarMonth,setMonth]=useState(()=>initialMonth(data.snapshots,me.org_id,me.admin&&!data.memberships.some(m=>m.person_id===me.id&&current(m))))
   const [picked,choose]=useState<Team>('som')
   // A shortcut into a published month must not change the member's collection month.
   const [exchange,setExchange]=useState<{team:Team;month:string;slotId?:string}>()
@@ -30,7 +30,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
   useEffect(()=>{
     if(lastKey.current===key && !hash) return
     lastKey.current=key
-    const target = hash==='#datas'||hash==='#conflitos' ? document.getElementById(hash.slice(1)) : null
+    const target = hash==='#datas'||hash==='#conflitos'||hash==='#referencia' ? document.getElementById(hash.slice(1)) : null
     if(target) {
       target.focus({preventScroll:true})
       target.scrollIntoView({block:'start'})
@@ -53,30 +53,34 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
   const options=pathname==='/'||(pathname==='/escala'&&!me.admin)?mine:managed
   const desired=schedule?.team??picked
   const team=options.includes(desired)?desired:options[0]||'som'
-  const home=mine.length?'/':managed.length?'/painel':extras?'/extras':'/perfil'
+  const home=mine.length?'/':me.admin?'/montar':managed.length?'/painel':extras?'/extras':'/perfil'
+  const planner=me.admin&&Object.prototype.hasOwnProperty.call(plannerTitles,pathname)
   const pages=[
     {to:'/',title:'Meu mês',icon:CalendarDays,show:!!mine.length},
-    {to:'/escala',title:'Escala e trocas',icon:ArrowLeftRight,show:!!mine.length||me.admin},
-    {to:'/painel',title:'Visão da equipe',icon:ChartNoAxesCombined,show:!!managed.length},
-    {to:'/extras',title:'Serviços extras',icon:CalendarPlus2,show:extras},
-    {to:'/cadastros',title:'Cadastros',icon:Users,show:me.admin},
     {to:'/montar',title:'Montar escala',icon:CalendarDays,show:me.admin},
+    {to:'/montar/servicos',title:'Serviços e quantidades',icon:ListChecks,show:me.admin},
+    {to:'/painel',title:'Indisponibilidades',icon:CalendarMinus2,show:!!managed.length},
+    {to:'/montar/integrantes',title:'Integrantes',icon:Users,show:me.admin},
+    {to:'/extras',title:'Serviços extras',icon:CalendarPlus2,show:extras},
+    {to:'/montar/salvas',title:'Escalas salvas',icon:FolderOpen,show:me.admin},
+    {to:'/escala',title:'Escala e trocas',icon:ArrowLeftRight,show:!!mine.length||me.admin},
+    {to:'/cadastros',title:'Cadastros e acessos',icon:Users,show:me.admin},
     {to:'/comum',title:'Comum e serviços',icon:Building2,show:me.admin},
     {to:'/historico',title:'Histórico',icon:History,show:me.admin},
     {to:'/perfil',title:'Meu perfil',icon:ContactRound,show:true}
   ].filter(p=>p.show)
-  const group=pathname==='/'||pathname==='/painel'||pathname==='/montar'||pathname==='/escala'
+  const group=pathname==='/'||pathname==='/painel'||planner||pathname==='/escala'||(me.admin&&pathname==='/extras')
   function openExchange(target: Team, period: string, slotId?:string) {
     if (!mine.includes(target)) return
     setExchange({team:target,month:period,slotId})
     navigate('/escala')
   }
   function changeTeam(value:Team) {
-    if(pathname==='/escala') setExchange({team:value,month})
+    if(pathname==='/escala'&&(!me.admin||schedule)) setExchange({team:value,month})
     else choose(value)
   }
   function changeMonth(value:string) {
-    if(pathname==='/escala') setExchange({team,month:value})
+    if(pathname==='/escala'&&(!me.admin||schedule)) setExchange({team,month:value})
     else setMonth(value)
   }
   const catalog=useQuery({queryKey:['service-catalog',me.id,me.org_id],gcTime:0,retry:false,
@@ -84,10 +88,10 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
   const props={data,me,org,month,team,busy,save,catalog:catalog.data}
   const pending=data.reports.filter(r=>r.person_id===me.id&&(r.status==='pending'||r.status==='adjust')).length
   const controls=<div className="line toolbar">
-    {group && options.length>1 && <select aria-label="Equipe" value={team} disabled={busy}
-      onChange={e=>changeTeam(e.target.value as Team)}>{options.map(t=><option key={t} value={t}>{teamNames[t]}</option>)}</select>}
+    {group && options.length>1 && <label className="team-picker"><span className={planner?'':'sr-only'}>Equipe</span><select aria-label="Equipe" value={team} disabled={busy}
+      onChange={e=>changeTeam(e.target.value as Team)}>{options.map(t=><option key={t} value={t}>{teamNames[t]}</option>)}</select></label>}
     {group && options.length===1 && <strong className="team-label">{teamNames[team]}</strong>}
-    {(group||pathname==='/extras'||pathname==='/comum'||pathname==='/cadastros')&&<Period month={month} set={changeMonth} disabled={busy}/>}
+    {(group||pathname==='/extras'||pathname==='/comum'||pathname==='/cadastros')&&(planner?<div className="month-picker"><span>Mês</span><Period month={month} set={changeMonth} disabled={busy}/></div>:<Period month={month} set={changeMonth} disabled={busy}/> )}
   </div>
   const menu=<>
     <Brand/><div className="church"><strong>CCB Escalas</strong><span>{org}</span></div>
@@ -98,7 +102,13 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
       <span className="avatar" aria-hidden>{me.name.charAt(0)}</span>{me.name}</Link>
       <button disabled={busy} onClick={leave}><LogOut aria-hidden/> Sair</button></div>
   </>
-  const tabs = [
+  const tabs = me.admin && !mine.length ? [
+    {to:'/montar',label:'Escalas',icon:CalendarDays},
+    {to:'/montar/servicos',label:'Serviços',icon:ListChecks},
+    {to:'/painel',label:'Ausências',icon:CalendarMinus2},
+    {to:'/escala',label:'Trocas',icon:ArrowLeftRight},
+  ] : [
+    {to:'/montar',label:'Escalas',icon:CalendarDays,show:me.admin},
     {to:'/',label:'Início',icon:House,show:!!mine.length},
     {to:'/#datas',label:'Datas',icon:CalendarDays,show:!!mine.length},
     {to:'/escala',label:'Trocas',icon:ArrowLeftRight,show:!!mine.length},
@@ -134,9 +144,12 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
         <select aria-label="Alternar usuário de teste" disabled={busy} value={userId} onChange={e=>{switchDemo(e.target.value);navigate('/',{replace:true})}}>
           {accounts.map(a=><option key={a.id} value={a.id}>{mobileDemo ? a.shortName : a.name}</option>)}</select>
       </div>}
-      <div className="split page-head">
+      {me.admin&&pathname!=='/montar'&&pathname!=='/'&&<Link className="return-planner" to="/montar">
+        <ChevronLeft aria-hidden size={18}/>Voltar a montar escala
+      </Link>}
+      <div className={'split page-head'+(planner?' head-planner':'')}>
         <div><small className="eyebrow">{org}</small>
-          <h1 tabIndex={-1} ref={heading}>{pathname==='/'?'Olá, '+me.name.trim().split(/\s+/)[0]:pages.find(p=>p.to===pathname)?.title}</h1>
+          <h1 tabIndex={-1} ref={heading}>{pathname==='/'?'Olá, '+me.name.trim().split(/\s+/)[0]:planner?plannerTitles[pathname]:pages.find(p=>p.to===pathname)?.title}</h1>
         </div>
         {pathname!=='/'&&controls}
       </div>
@@ -147,7 +160,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
     </main>
     <nav className="mobile-tabs" aria-label="Atalhos">
       {tabs.map(t=><Link key={t.to} to={t.to}
-        aria-current={t.to===pathname+hash?'page':undefined}>
+        aria-current={(t.to===pathname+hash||me.admin&&t.to==='/painel'&&pathname==='/painel')?'page':undefined}>
         <t.icon aria-hidden/><span>{t.label}</span>
       </Link>)}
     </nav>

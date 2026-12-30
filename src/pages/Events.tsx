@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { serviceLabel } from '@/lib/services'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { AlarmClock, CalendarPlus2, MapPin, Pencil, AlertCircle, Search, CheckCircle2 } from 'lucide-react'
@@ -73,7 +74,8 @@ export default function Events(props: ScreenProps & { onMonthChange?: (month: st
   const tomorrow = new Date(Date.parse(localDay) + 86_400_000).toISOString().slice(0, 10)
   return <div className="stack">
     <div className="split">
-      <p className="muted">{origins.length?'Marque serviços extras e remarque os que você cadastrou.':me.admin?'Acompanhe a agenda e corrija serviços quando necessário.':'Serviços marcados para sua equipe.'}</p>
+      <p className="muted">{origins.length?'Marque serviços extras e remarque os que você cadastrou.':me.admin?'Aqui ficam os avisos do Ministério e da Administração. Para acrescentar uma data só na escala, use a equipe selecionada.':'Serviços marcados para sua equipe.'}</p>
+      {me.admin&&origins.length===0&&<Link to="/montar/extra" className="action"><CalendarPlus2 aria-hidden/>Incluir serviço em {teamNames[props.team]}</Link>}
       {origins.length>0&&<button className="action" onClick={()=>setEditor({})}><CalendarPlus2/>Marcar serviço extra</button>}
     </div>
     {current.receipt && !saved && connection?.stale && <div ref={receipt} tabIndex={-1} role="status" className="notice">
@@ -86,6 +88,7 @@ export default function Events(props: ScreenProps & { onMonthChange?: (month: st
           <Input type="search" value={search} onChange={e => changeFilters({ search: e.target.value })} className="!pl-10"/>
         </span>
       </label>
+      <details><summary className="font-semibold text-primary">Filtrar por mês, tipo, origem ou situação</summary>
       <div className="line filters">
         <label className="field">Período<select value={period} onChange={e=>changeFilters({ period: e.target.value })}>
           <option value="all">Todos os meses</option><option value="month">{label(month)}</option>
@@ -98,12 +101,12 @@ export default function Events(props: ScreenProps & { onMonthChange?: (month: st
           {Object.entries(grades).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label className="field">Situação<select value={status} onChange={e=>changeFilters({ status: e.target.value })}><option value="">Todas</option>
           {Object.entries(statusText).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-      </div>
+      </div></details>
       <div className="split">
         <p role="status" className="text-sm font-semibold text-primary">{result.length} {result.length === 1 ? 'serviço' : 'serviços'}</p>
         {(search || filterType || grade || status || period !== 'month') && <button className="text-button" onClick={() => setAgenda(agendaFor(month))}>Limpar filtros</button>}
       </div>
-      {!result.length&&<Empty>Nenhum serviço encontrado nestes filtros.</Empty>}
+      {!result.length&&<Empty>{reports.length?'Nenhum aviso nestes filtros.':'Ainda não há avisos de serviços extras.'}</Empty>}
       {result.map(r=>{
         const author=me.id===r.person_id
         const editable=canEdit(r)

@@ -263,3 +263,38 @@
   @media(prefers-reduced-motion:reduce){
     *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
   }
+
+
+/* Keep the team and month attached to the task they control. */
+  .return-planner {
+    display:inline-flex; gap:.35rem; min-height:44px; align-items:center;
+    font-size:.94rem; font-weight:600; color:#033D60;
+  }
+  .return-planner + .page-head {padding-top:10px}
+  .toolbar .team-picker {display:grid; min-width:0}
+  .head-planner {align-items:end}
+  .head-planner .toolbar {gap:.8rem;align-items:end}
+  .head-planner :is(.team-picker,.month-picker) {display:grid; min-width:0; gap:.3rem}
+  .head-planner :is(.team-picker,.month-picker)>span {font-weight:600;font-size:.85rem;color:#415b6a}
+  .head-planner .team-picker select {height:46px; width:100%;padding-left:12px;font-weight:600;color:#033D60}
+  .head-planner .period {color:#033D60}
+  @container (max-width:48rem) {
+    .head-planner .toolbar {width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+    .head-planner .period {width:100%}
+  }
+  @container (max-width:30rem) {
+    .head-planner .toolbar {grid-template-columns:100%;gap:.5rem}
+    .head-planner :is(.team-picker,.month-picker) {grid-template-columns:3.55rem minmax(0,1fr);align-items:center}
+    .head-planner .period label {font-size:.94rem}
+  }
+  @container (max-width:18rem) {
+    .head-planner :is(.team-picker,.month-picker) {grid-template-columns:100%}
+  }
+  @media (max-width:600px) {
+    .toolbar .team-picker {flex:1 1 8.75rem;}
+    .toolbar .team-picker select {width:100%}
+    .mobile-tabs a {min-width:0; flex:1 1 3.3rem; font-size:.78rem;overflow-wrap:normal}
+  }
+  @media (max-width:345px) {
+    .mobile-tabs a {font-size:.73rem}
+  }
