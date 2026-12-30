@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { projetar } from '../tools/conciliacao/projecao.mjs'
 import { collectiveInput, decodeConfig, teamLinks } from '../src/lib/collective.ts'
 import { serviceSuggestions } from '../src/lib/dyadSuggestions.ts'
-import { allowsService } from '../src/lib/serviceAccess.ts'
+import { allowsService, serviceCatalog } from '../src/lib/serviceAccess.ts'
 import { propose } from '../src/lib/autoRoster.ts'
 import { teams } from '../src/types/model.ts'
 
@@ -63,15 +63,21 @@ test('a projeção cria identidades distintas por equipe sem contas, privilégio
   assert.deepEqual(configs.organistas.access.members,[])
 })
 
-test('o catálogo histórico não duplica serviços semelhantes ou habilita serviços avulsos',()=>{
+test('as quatro equipes têm 21 tipos distintos e nenhuma habilitação automática nos 15 avulsos do Dyad',()=>{
   const data=projetar(sample(),org)
   for(const team of teams){
     const {setup,access,revision}=read(data,team)
     assert.equal(revision,null)
     assert.equal(setup.schedule,null)
     const suggestions=serviceSuggestions({team,custom:[],members:[]})
-    assert.equal(access.custom.length,12)
-    assert.deepEqual(access.custom,suggestions.filter(s=>!s.similar&&!s.exists).map(s=>s.name))
+    assert.equal(access.custom.length,15)
+    assert.deepEqual(access.custom,suggestions.map(s=>s.name))
+    const catalog=serviceCatalog(access)
+    assert.equal(catalog.length,21)
+    assert.equal(new Set(catalog).size,21)
+    for(const {name,similar} of suggestions.filter(s=>s.similar)){
+      assert.ok(catalog.includes(name)&&catalog.includes(similar))
+    }
     for(const person of access.members)for(const service of access.custom){
       assert.ok(!person.services.includes(service))
       assert.ok(!allowsService(access,person.name,service))
@@ -179,7 +185,10 @@ test('o RPC coletivo aceita os quatro documentos no PGlite em memória, sem cont
         [org,team,action,JSON.stringify(doc)])).rows[0].result
       const saved=await rpc('save',configs[team])
       assert.ok(saved.revision)
-      assert.deepEqual(await rpc('read',{}),{...configs[team],revision:saved.revision})
+      const stored=await rpc('read',{})
+      assert.deepEqual(stored,{...configs[team],revision:saved.revision})
+      assert.equal(serviceCatalog(stored.access).length,21)
+      assert.equal(stored.access.custom.length,15)
     }
   })
   const {rows:[state]}=await db.query(`select

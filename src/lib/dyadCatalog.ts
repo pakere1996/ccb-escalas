@@ -1,6 +1,7 @@
 import { serviceKey } from './services.ts'
 import { addServiceType, serviceCatalog, type ServiceAccess } from './serviceAccess.ts'
 import { defaultFixedRules, fixedRule } from './fixedSchedule.ts'
+import { isTemplate } from './serviceTemplates.ts'
 import type { TeamSetup } from './teamSetup.ts'
 import type { Roster } from '../types/draft.ts'
 
@@ -77,7 +78,7 @@ export function addSelectedStructure(data:Catalog,setup:TeamSetup,roster:Roster,
     const service=t&&findService(access,t.nome)
     if(!t?.ativo || !d?.ativo || !d.hora_inicio || !service)throw Error('Revise o estado, o horário e o tipo da regra.')
     const rule=fixedRule(crypto.randomUUID(),service,d.dia_semana,d.hora_inicio,d.ordinal??0)
-    if(next.schedule!.some(r=>serviceKey(r.service)===serviceKey(rule.service)&&r.time===rule.time&&r.weekday===rule.weekday&&r.ordinal===rule.ordinal))throw Error('Uma regra equivalente já existe. Desmarque a repetição de '+service+'.')
+    if(next.schedule!.some(r=>!isTemplate(r)&&serviceKey(r.service)===serviceKey(rule.service)&&r.time===rule.time&&r.weekday===rule.weekday&&r.ordinal===rule.ordinal))throw Error('Uma regra equivalente já existe. Desmarque a repetição de '+service+'.')
     next.schedule!.push(rule)
   }
   if(next.roles.length>32||next.roles.some(r=>r.posts.length>32)||(next.schedule?.length??0)>100)throw Error('Confira os limites de cargos, postos e regras.')

@@ -2,7 +2,8 @@ import type {Data, Team, Membership, Snapshot, Assignment, Shift} from '../types
 import {organOptions,type Roster,type ServiceRow} from '../types/draft.ts'
 import {activeInMonth,applies,daysOf,addMonth,matches} from './calendar.ts'
 import {defaultSetup, rulesWithProfiles, type Profile, type TeamSetup} from './teamSetup.ts'
-import {defaultFixedRules,fixedDates} from './fixedSchedule.ts'
+import {configuredCalendar,defaultFixedRules,fixedDates,onSingleDate} from './fixedSchedule.ts'
+import {templateFor} from './serviceTemplates.ts'
 import {activeCustom,activeSchedule,isServiceInactive,effectiveServices,selectedRules,type ServiceAccess} from './serviceAccess.ts'
 import {newService,rehearsal,sundayMeeting,usesMonthlyPair,serviceOrder} from './draft.ts'
 import {serviceKey,RJM} from './services.ts'
@@ -114,6 +115,19 @@ export function collectiveInput(data:Data,org:string,month:string,config:Configu
     const day=recurring.filter(d=>d.date===r.date)
     if(day.some(d=>d.time===start&&d.key===key))continue
     if(key===rehearsal&&day.some(d=>d.key==='Ensaio local'&&d.time===start)&&day.some(d=>d.key==='Culto'&&d.time>start))continue
+    // Só o aviso cria a ocorrência. A regra de uma data já agendada prevalece.
+    const template=templateFor(schedule,key)
+    if(template){
+      const event=onSingleDate({...template,active:true,time:start},r.date)
+      try {
+        const [planned]=configuredCalendar(roster,{...config.setup,schedule:[event]})
+        if(!planned)throw Error('Data do aviso inválida.')
+        roster.rows.push({...planned,id:r.id})
+      }catch{
+        pending.push(r.date.slice(-2)+' · Confira os postos e o horário de '+r.service+'.')
+      }
+      continue
+    }
     const row=key===RJM?sundayMeeting(team,r.date):newService(team,r.date,!['Culto','Ensaio local',rehearsal].includes(key))
     roster.rows.push({...row,id:r.id,time:start,service:key})
   }

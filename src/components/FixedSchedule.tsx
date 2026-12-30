@@ -1,6 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { CalendarPlus2, Check, Minus, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { Modal } from './Shared'
+import { ServicePeople } from './ServicePeople'
+import ServiceDirectory from './ServiceDirectory'
+import { allowedCount, applyPeople, selectedPeople } from '@/lib/servicePeople'
+import { isTemplate, saveTemplate, templatePosts } from '@/lib/serviceTemplates'
+import type { RotationRules } from '@/lib/autoRoster'
 import { weekdays } from '@/lib/dyad'
 import { fmt, label } from '@/lib/logic'
 import { configuredCalendar, conflictsWithRule, defaultFixedRules, fixedCoverage, fixedDates, fixedRule,
@@ -13,6 +18,10 @@ import { panelNames, type Roster, type ServiceRow } from '@/types/draft'
 
 type Props = {
   initialSingle?: boolean
+  combined?: {
+    rotations: RotationRules
+    save: (setup:TeamSetup,access:ServiceAccess)=>Promise<void>
+  }
   roster: Roster
   setup: TeamSetup
   access: ServiceAccess
@@ -30,7 +39,9 @@ function describe(r: FixedRule) {
   return (masculine ? order.replace(/a$/,'o') : order) + ' ' + day + (r.ordinal ? ' do mês' : '')
 }
 const people=(n:number)=>n+(n===1?' pessoa':' pessoas')
-const newDate=()=>({initial:fixedRule(crypto.randomUUID(),'Culto extra',0,'19:30'),single:true})
+const newDate=(rules:FixedRule[])=>({
+  initial:{...fixedRule(crypto.randomUUID(),'Culto extra',0,'19:30'),posts:templatePosts(rules,'Culto extra')},single:true
+})
 
 function preview(rows: ServiceRow[]) {
   return rows.map(r=><li className="border-b py-2" key={r.id}>
@@ -40,10 +51,12 @@ function preview(rows: ServiceRow[]) {
 }
 
 export default function FixedSchedule(props: Props) {
-  const {roster,setup,busy}=props
+  const {roster,setup,busy,combined,access}=props
   const rules = setup.schedule ?? defaultFixedRules(roster)
   const full=rules.length>=100
-  const [edit,setEdit] = useState<{initial:FixedRule;single:boolean}|undefined>(()=>props.initialSingle&&!full?newDate():undefined)
+  const visible=rules.filter(r=>!isTemplate(r))
+  const presets=rules.filter(isTemplate)
+  const [edit,setEdit] = useState<{initial:FixedRule;single:boolean;template?:boolean}|undefined>(()=>props.initialSingle&&!full?newDate(rules):undefined)
   const [receipt,setReceipt] = useState('')
   const [reset,setReset] = useState(false)
   const [organPosts,setOrganPosts] = useState(false)
@@ -55,10 +68,11 @@ export default function FixedSchedule(props: Props) {
   const title=label(roster.month+'-01')
   const names=new Map(setup.roles.flatMap(role=>role.posts.map(p=>[p.id,p.name] as const)))
   const otherMonth=(r:FixedRule)=>singleDate(r)&&!r.start.startsWith(roster.month+'-')
-  const otherDates=rules.filter(otherMonth).sort((a,b)=>a.start.localeCompare(b.start))
+  const otherDates=visible.filter(otherMonth).sort((a,b)=>a.start.localeCompare(b.start))
   function entry(r:FixedRule){
     const {posts,total,pair}=fixedCoverage(roster.month,setup,r)
-    const suspended=isServiceInactive(props.access,r.service)
+    const suspended=isServiceInactive(access,r.service)
+    const qualified=combined?selectedPeople(access,combined.rotations,roster,r.service).length:0
     const caption=pair?'Dupla do mês':posts.map(p=>p.count+' '+(names.get(p.postId)??'posto inativo')).join(' · ')
     return <li key={r.id} className="border-b">
       <button type="button" className="grid w-full gap-1 rounded-md px-1 py-3 text-left hover:bg-[#eef4f7]" disabled={busy} onClick={()=>enter(r)}>
@@ -71,26 +85,32 @@ export default function FixedSchedule(props: Props) {
           {suspended||!r.active?<span className="badge">{suspended?'Tipo arquivado':'Inativo'}</span>:
             !singleDate(r)&&!fixedDates(roster.month,r).length?<span className="badge">Sem data neste mês</span>:null}
           <span className="badge">{people(total)}</span>
-          <span className="text-sm">{caption}</span>
+          {combined&&<span className="text-sm">{allowedCount(qualified)}</span>}
+          {!combined&&<span className="text-sm">{caption}</span>}
         </span>
+        {combined&&<span className="text-sm text-slate-600">{caption}</span>}
       </button>
     </li>
   }
   return <section className="stack" aria-label="Serviços e quantidades">
-    <p className="muted">Toque no serviço para ajustar a quantidade de pessoas por posto.</p>
+    <p className="muted">{combined?'Toque no serviço para definir quantas pessoas são necessárias e quem pode atender.':'Toque no serviço para ajustar a quantidade de pessoas por posto.'}</p>
     <div className="line">
-      <button type="button" className="secondary grow" disabled={busy||full} onClick={()=>{setEdit(newDate());setReceipt('')}}>
+      <button type="button" className="secondary grow" disabled={busy||full} onClick={()=>{setEdit(newDate(rules));setReceipt('')}}>
         <CalendarPlus2 aria-hidden/>Adicionar uma data
       </button>
       <button type="button" className="text-button grow" disabled={busy||full}
-        onClick={()=>enter(fixedRule(crypto.randomUUID(),'Culto',0,'19:30'))}><Plus aria-hidden/>Novo dia fixo</button>
+        onClick={()=>enter({...fixedRule(crypto.randomUUID(),'Culto',0,'19:30'),posts:templatePosts(rules,'Culto')})}><Plus aria-hidden/>Novo dia fixo</button>
     </div>
-    {full&&<p className="notice">Limite de 100 datas avulsas e recorrências. Confira o calendário antes de acrescentar outro serviço.</p>}
+    {full&&<p className="notice">Limite de 100 configurações de serviços. Confira o calendário antes de acrescentar outro serviço.</p>}
     {roster.team==='organistas'&&<button type="button" className="secondary" disabled={busy}
       onClick={()=>{setOrganPosts(true);setReceipt('')}}>Configurar Meia Hora e Culto</button>}
     {receipt&&<p className="receipt" role="status">{receipt}</p>}
-    {!rules.length&&<p>Esta equipe ainda não tem serviços. Adicione uma data ou um dia fixo.</p>}
-    <ul>{rules.filter(r=>!otherMonth(r)).map(entry)}</ul>
+    {combined?<ServiceDirectory roster={roster} setup={setup} access={access} rotations={combined.rotations}
+      busy={busy} rules={visible.filter(r=>!otherMonth(r))} entry={entry}
+      configure={initial=>{setEdit({initial,single:false,template:true});setReceipt('')}}/>:<>
+      {!visible.length&&<p>Esta equipe ainda não tem serviços. Adicione uma data ou um dia fixo.</p>}
+      <ul>{visible.filter(r=>!otherMonth(r)).map(entry)}</ul>
+    </>}
     {!!otherDates.length&&<details><summary className="font-semibold text-primary">Datas avulsas de outros meses ({otherDates.length})</summary>
       <ul>{otherDates.map(entry)}</ul>
     </details>}
@@ -101,10 +121,10 @@ export default function FixedSchedule(props: Props) {
     {setup.schedule!==null&&<button type="button" className="text-button" disabled={busy}
       onClick={()=>{setError('');setReset(true)}}>Restaurar calendário padrão</button>}
     {reset&&<Modal title="Restaurar os dias fixos?" onClose={()=>{if(!busy)setReset(false)}}>
-      <p>Isso substitui os dias fixos, as quantidades, as datas avulsas e as exceções desta equipe pelo calendário padrão. As escalas salvas serão mantidas.</p>
+      <p>O calendário padrão substituirá dias fixos, datas avulsas e exceções. Os serviços sem dia fixo mantêm suas quantidades padrão. As escalas salvas serão preservadas.</p>
       {error&&<p role="alert">{error}</p>}
       <button type="button" className="danger" disabled={busy} onClick={async()=>{
-        try {await props.save({...setup,schedule:null});setReset(false);setReceipt('Calendário padrão restaurado.')}
+        try {await props.save({...setup,schedule:presets.length?[...defaultFixedRules(roster),...presets]:null});setReset(false);setReceipt('Calendário padrão restaurado.')}
         catch(e){setError((e as Error).message)}
       }}>Restaurar padrão</button>
       <button type="button" className="secondary" disabled={busy} onClick={()=>setReset(false)}>Cancelar</button>
@@ -174,10 +194,15 @@ function OrganistPostEditor({roster,setup,access,busy,save,close}:Props & {close
   </Modal>
 }
 
-function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single}:Props & {
-  initial:FixedRule;rules:FixedRule[];close:(message:string)=>void;single:boolean
+function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single,combined,template}:Props & {
+  initial:FixedRule;rules:FixedRule[];close:(message:string)=>void;single:boolean;template?:boolean
 }){
   const [rule,setRule]=useState(initial)
+  const [selectedNames,selectNames]=useState(()=>combined?selectedPeople(access,combined.rotations,roster,initial.service):[])
+  const [confirmed,confirm]=useState(false)
+  const [addDate,chooseDate]=useState(false)
+  const [date,setDate]=useState('')
+  const [startTime,setStartTime]=useState(initial.service===RJM?RJM_TIME:initial.service==='Ensaio local'?'17:00':initial.service===meeting?'14:00':'19:30')
   const [custom,setCustom]=useState(initial.posts.length>0)
   const [timeEdited,setTimeEdited]=useState(false)
   const [remove,setRemove]=useState(false)
@@ -188,8 +213,11 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single}:
   const posts=activePosts(setup)
   const change=(patch:Partial<FixedRule>)=>{setError('');setRule({...rule,...patch})}
   const archived=isServiceInactive(access,rule.service)
-  const dates=fixedDates(roster.month,rule)
-  const standard=fixedCoverage(roster.month,setup,{...rule,posts:[]})
+  const dates=template?[]:fixedDates(roster.month,rule)
+  // New unscheduled custom services use the same default posts as an external notice.
+  // Dates saved in older versions retain their existing day-specific defaults.
+  const asExtra=!!combined&&!exists&&access.custom.includes(rule.service)
+  const standard=fixedCoverage(roster.month,setup,{...rule,service:asExtra?'Culto extra':rule.service,posts:[]})
   const selected=custom?rule.posts:standard.posts
   const total=custom?selected.reduce((sum,p)=>sum+p.count,0):standard.total
   const issue=custom&&!selected.length?'Escolha pelo menos uma pessoa ou volte ao padrão da equipe.':ruleIssue(rule,setup)
@@ -209,16 +237,40 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single}:
     if (!remove && single && !singleDate(rule)) {setError('Escolha uma data válida.');return}
     if (!remove && except) {setError('Toque em “Excluir esta data” ou limpe a data antes de salvar.');return}
     if (!remove && issue) {setError(issue);return}
+    if(!remove&&!template&&!exists&&rules.length>=100){setError('A equipe chegou ao limite de 100 configurações. Confira as datas antigas.');return}
     const others=rules.filter(r=>r.id!==rule.id)
+    if(template&&combined){
+      sending.current=true
+      try{
+        const updated=applyPeople(access,combined.rotations,roster,rule.service,selectedNames,confirmed)
+        const schedule=saveTemplate(rules,rule.service,rule.posts)
+        if(addDate){
+          const event=onSingleDate({...rule,time:startTime,posts:asExtra?selected:rule.posts},date)
+          if(!singleDate(event))throw Error('Escolha uma data válida.')
+          if(conflictsWithRule(event,schedule))throw Error('Esse serviço já está previsto no mesmo horário.')
+          schedule.push(event)
+        }
+        if(schedule.length>100)throw Error('A equipe chegou ao limite de 100 configurações. Confira as datas antigas.')
+        const next=addDate||custom||initial.posts.length?{...setup,schedule}:setup
+        if(addDate)configuredCalendar({...roster,month:date.slice(0,7)},activeSchedule(next,updated))
+        await combined.save(next,updated)
+        close(serviceTitle(rule.service)+' · '+(addDate?'Configuração e data de '+fmt(date)+' salvas.':'Configuração salva.'))
+      }catch(e){setError((e as Error).message)}
+      finally{sending.current=false}
+      return
+    }
     if (!remove && conflictsWithRule(rule,others)){
       setError('Esse serviço já está previsto no mesmo horário. Confira os dias fixos e as datas avulsas.');return
     }
-    const schedule=remove?others:exists?rules.map(r=>r.id===rule.id?rule:r):[...rules,rule]
+    const schedule=remove?others:exists?rules.map(r=>r.id===rule.id?rule:r):[...rules,asExtra?{...rule,posts:selected}:rule]
     const next={...setup,schedule}
     sending.current=true
     try {
       if (!remove&&rule.active) configuredCalendar(single?{...roster,month:rule.start.slice(0,7)}:roster,activeSchedule(next,access))
-      await save(next)
+      if(combined&&!remove){
+        const updated=applyPeople(access,combined.rotations,roster,rule.service,selectedNames,confirmed)
+        await combined.save(exists&&rule===initial?setup:next,updated)
+      }else await save(next)
       close(remove?'Serviço removido do calendário.':single?
         serviceTitle(rule.service)+' de '+fmt(rule.start)+' às '+rule.time+' salvo em '+panelNames[roster.team]+'.':
         'Dia fixo salvo. As escalas já salvas foram mantidas.')
@@ -229,7 +281,13 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single}:
     <select value={rule.service} onChange={e=>{
       const service=e.target.value
       const usual=service===RJM?RJM_TIME:service==='Ensaio local'?'17:00':service===meeting?'14:00':'19:30'
-      change({service,time:exists||timeEdited?rule.time:usual})
+      if(combined){
+        const preferred=templatePosts(rules,service)
+        setCustom(preferred.length>0)
+        selectNames(selectedPeople(access,combined.rotations,roster,service))
+        confirm(false)
+        change({service,posts:preferred,time:exists||timeEdited?rule.time:usual})
+      }else change({service,time:exists||timeEdited?rule.time:usual})
     }}>
       {archived&&<option value={rule.service} disabled>{rule.service} · Arquivado</option>}
       {serviceCatalog(access).map(s=><option key={s} value={s}>{serviceTitle(s)}</option>)}
@@ -313,11 +371,14 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single}:
     </details>
   </div>
   const name=single?'data':'dia fixo'
-  const title=remove?'Retirar do calendário?':exists?'Editar '+name:single?'Adicionar uma data':'Novo dia fixo'
+  const title=remove?'Retirar do calendário?':template?serviceTitle(rule.service):exists?'Editar '+name:single?'Adicionar uma data':'Novo dia fixo'
   return <Modal title={title} onClose={()=>{if(!sending.current&&!busy)close('')}}>
     <form onSubmit={submit}>
       <fieldset className="stack" disabled={busy}>
-        {remove?<p>{serviceTitle(rule.service)} · {describe(rule)} · {rule.time}. As escalas salvas serão mantidas.</p>:single?<>
+        {remove?<p>{serviceTitle(rule.service)} · {describe(rule)} · {rule.time}. As escalas salvas serão mantidas.</p>:template?<>
+          <p className="muted">{panelNames[roster.team]} · Vale para as próximas datas deste serviço. Datas já cadastradas mantêm suas quantidades.</p>
+          {quantities}
+        </>:single?<>
           <p className="muted">Esta data vale só para <strong>{panelNames[roster.team]}</strong>. Os avisos do Ministério e da Administração permanecem como estão.</p>
           {serviceField}
           <label className="field">Data<input type="date" required value={rule.start}
@@ -332,10 +393,20 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close,single}:
           {quantities}
           <details><summary className="font-semibold text-primary">Serviço, horário e repetição</summary>{recurring}</details>
         </>:<>{recurring}{quantities}</>}
-        {!remove&&!single&&<p className="muted">Vale para todos os meses do período. As escalas salvas são mantidas.</p>}
+        {combined&&!remove&&!archived&&<ServicePeople access={access} rules={combined.rotations}
+          roster={roster} service={rule.service} selected={selectedNames}
+          onChange={names=>{selectNames(names);confirm(false);setError('')}} confirm={confirmed} onConfirm={v=>{confirm(v);setError('')}}/>}
+        {template&&<>
+          <label className="line"><input type="checkbox" checked={addDate} onChange={e=>{chooseDate(e.target.checked);setError('')}}/>Agendar uma data agora</label>
+          {addDate&&<>
+            <label className="field">Data<input type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label>
+            <label className="field">Horário de Goiânia<input type="time" required value={startTime} onChange={e=>setStartTime(e.target.value)}/></label>
+          </>}
+        </>}
+        {!remove&&!single&&!template&&<p className="muted">Vale para todos os meses do período. As escalas salvas são mantidas.</p>}
         {error&&<p role="alert">{error}</p>}
         <button type="submit" className={remove?'danger':'action'}>{remove?<Trash2 aria-hidden/>:<Check aria-hidden/>}
-          {busy?'Salvando…':remove?'Confirmar remoção':'Salvar '+name}</button>
+          {busy?'Salvando…':remove?'Confirmar remoção':combined?'Salvar alterações':'Salvar '+name}</button>
         {exists&&<button type="button" className="text-button" onClick={()=>{setError('');setRemove(!remove)}}>
           {remove?'Voltar sem remover':'Retirar do calendário'}</button>}
       </fieldset>

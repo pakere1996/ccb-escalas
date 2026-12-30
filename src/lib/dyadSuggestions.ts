@@ -31,13 +31,31 @@ const similar:Record<string,string>={
   'Reunião de encarregados e instrutores da música':'Reunião de encarregados',
   'Serviço extra':'Culto extra',
 }
+// A grafia cadastrada é a usada nos vínculos e no banco. A mesma comparação
+// usada para impedir nomes repetidos evita recriar, por exemplo, “SANTA-CEIA”.
+const typeId=(name:string)=>name.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
 export function serviceSuggestions(access:ServiceAccess){
+  const custom=new Set(access.custom.map(typeId))
   return occasional.map(name=>{
     const match=(s:string)=>serviceKey(s)===serviceKey(name)
     const archived=!!access.inactive?.some(match)||isServiceInactive(access,name)
-    const exists=!!findService(access,name)
+    const exists=!archived&&(custom.has(typeId(name))||!!findService(access,name))
     return {name,archived,exists,similar:!exists&&!archived?similar[name]:undefined}
   })
+}
+
+// A semelhança de dois nomes não significa que os serviços têm a mesma
+// equipe. Completar o catálogo não concede habilitações nem cria datas.
+export function withHistoricalServices(access:ServiceAccess):ServiceAccess{
+  if(!Array.isArray(access.custom)||access.custom.length>=48||
+    !access.custom.every(s=>typeof s==='string')||
+    (access.inactive!==undefined&&(!Array.isArray(access.inactive)||!access.inactive.every(s=>typeof s==='string'))))return access
+  let result=access
+  for(const {name,archived,exists} of serviceSuggestions(access)){
+    if(result.custom.length>=48)break
+    if(!archived&&!exists)result=addServiceType(result,name)
+  }
+  return result
 }
 
 export function applySuggestions(access:ServiceAccess,chosen:string[]){

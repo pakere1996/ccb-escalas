@@ -52,3 +52,18 @@
 @container (max-width:18rem) {
   .calendar-mark,.task-icon,.month-agenda summary strong {display:none}
 }
+.service-directory{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.service-search{display:flex;align-items:center;gap:.45rem;padding-left:.75rem;border:1px solid #49656c;border-radius:12px;color:#033d60;background:white}
+.service-search:focus-within{outline:3px solid #126287;outline-offset:2px}
+.service-search input{flex:1;min-width:0;min-height:46px;padding:.55rem 0;border:0;border-radius:0;outline:none;box-shadow:none}
+.service-search input::-webkit-search-cancel-button{display:none}
+.service-search button{width:44px;height:44px;display:grid;place-items:center}
+.service-directory>.muted{font-size:.88rem;margin-top:-.5rem}
+.service-directory h3{color:#033d60;font-size:1.07rem;line-height:1.4;margin-bottom:.2rem}
+.service-grid{display:grid;grid-template-columns:minmax(0,1fr);margin-top:.5rem}
+.service-grid>li{border-top:1px solid #d8e2e8;border-bottom:0;display:flex;align-items:stretch;min-width:0}
+.service-option{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;gap:.75rem;padding:.95rem .25rem;color:#033d60;line-height:1.4;border-radius:8px;overflow-wrap:anywhere}
+.service-option svg{flex:none}
+.service-option:hover{background:#eef4f7}
+.service-grid .text-sm{font-size:.875rem;color:#425765}
+@container (min-width:43rem){.service-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.5rem}}

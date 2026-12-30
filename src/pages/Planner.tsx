@@ -5,6 +5,8 @@ import SavedMonths from '@/components/SavedMonths'
 import {Link,Navigate,useNavigate,useParams} from 'react-router-dom'
 import {collectiveInput,encodeConfig,decodeConfig,teamLinks,toSnapshot,type Configuration,type ConfigWire} from '@/lib/collective'
 import {requestConfig,loadWire} from '@/lib/teamRpc'
+import {withHistoricalServices,serviceSuggestions} from '@/lib/dyadSuggestions'
+import {demo,orgId} from '@/lib/supabase'
 import {type ScreenProps} from '@/types/model'
 import type {Roster} from '@/types/draft'
 import type {TeamSetup} from '@/lib/teamSetup'
@@ -21,6 +23,7 @@ type PlannerProps=ScreenProps&{onMonthChange:(month:string)=>void}
 
 export default function Planner(props:PlannerProps){
   const {data,me,team}=props
+  const historical=props.org==='Jardim Presidente'&&(demo||me.org_id===orgId)
   const client=useQueryClient()
   const key=['team-config',me.org_id,me.id,team]
   const config=useQuery({queryKey:key,queryFn:()=>loadWire(me,team),enabled:me.active&&me.admin,
@@ -31,14 +34,15 @@ export default function Planner(props:PlannerProps){
   let document:Configuration
   try { document=decodeConfig(config.data,team,teamLinks(data,me.org_id,team)) }
   catch{return <p role="alert" className="notice">Confira os vínculos desta equipe. Há um cadastro que precisa de revisão.</p>}
-  return <Editor {...props} doc={document} refresh={wire=>{
+  if(historical)document={...document,access:withHistoricalServices(document.access)}
+  return <Editor {...props} historical={historical} doc={document} refresh={wire=>{
     client.setQueryData(key,wire)
     void client.invalidateQueries({queryKey:['service-catalog']})
     void client.invalidateQueries({queryKey:['workspace']})
   }}/>
 }
 
-function Editor({doc,refresh,team,month,data,me,org,busy,save,onMonthChange}:PlannerProps&{doc:Configuration;refresh:(wire:ConfigWire)=>void}){
+function Editor({doc,refresh,team,month,data,me,org,busy,save,onMonthChange,historical}:PlannerProps&{doc:Configuration;historical:boolean;refresh:(wire:ConfigWire)=>void}){
   const context=useMemo(()=>collectiveInput(data,me.org_id,month,doc),[data,me.org_id,month,doc])
   const {roster,generation,previous,current,pending,rules,access,links}=context
   const {area}=useParams()
@@ -77,13 +81,15 @@ function Editor({doc,refresh,team,month,data,me,org,busy,save,onMonthChange}:Pla
   }
   const protectedTypes=[...data.snapshots.filter(s=>s.team===team).flatMap(s=>s.assignments.map(a=>a.service)),
     ...data.reports.filter(r=>r.teams.includes(team)).map(r=>r.service),...data.blocks.map(b=>b.service??'')]
+  if(historical)protectedTypes.push(...serviceSuggestions(doc.access).map(t=>t.name))
   const componentProps={roster,setup:doc.setup,busy:disabled}
+  const combined={rotations:rules,save:(setup:TeamSetup,value:ServiceAccess)=>update({...doc,setup,access:value})}
   const steps:Record<string,React.ReactNode>={
-    servicos:<FixedSchedule {...componentProps} access={doc.access} save={saveSetup}/>,
-    extra:<FixedSchedule {...componentProps} access={doc.access} save={saveSetup} initialSingle/>,
+    servicos:<FixedSchedule {...componentProps} combined={combined} access={doc.access} save={saveSetup}/>,
+    extra:<FixedSchedule {...componentProps} combined={combined} access={doc.access} save={saveSetup} initialSingle/>,
     integrantes:<>
       <div className="line">
-        <Link to="/montar/tipos" className="secondary">Quem pode atender cada serviço</Link>
+        <Link to="/montar/servicos" className="secondary">Quantidades e quem pode atender</Link>
         <Link to="/cadastros" className="text-button">Adicionar pessoa</Link>
       </div>
       <TeamSetupEditor {...componentProps} linkedOnly rules={rules} save={saveSetup} view="people"/>
@@ -92,7 +98,7 @@ function Editor({doc,refresh,team,month,data,me,org,busy,save,onMonthChange}:Pla
       editDays={()=>navigate('/montar/integrantes')} save={saveServices} busy={disabled}/>,
     postos:<TeamSetupEditor {...componentProps} linkedOnly rules={rules} save={saveSetup} view="roles"/>,
     ciclos:team==='porteiros'?<GateCycles {...componentProps} save={saveSetup}/>:<Navigate replace to="/montar"/>,
-    dyad:<DyadRestore {...componentProps} org={org} destination={me.org_id} access={doc.access} saveSetup={saveSetup} saveServices={saveServices}/>,
+    dyad:<DyadRestore {...componentProps} historical={historical} org={org} destination={me.org_id} access={doc.access} saveSetup={saveSetup} saveServices={saveServices}/>,
   }
   if(area==='salvas')return <SavedMonths saved={saved} current={current} onMonthChange={onMonthChange}
     nameFor={id=>links.find(l=>l.id===id)?.name??'Integrante não encontrado'}/>

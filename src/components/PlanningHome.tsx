@@ -84,7 +84,7 @@ export function PlanningHome({context,open,disabled,feedback,previousSaved}:Home
       {previous.rows.length>0&&<p className="plan-source"><Clock3 size={15} aria-hidden/>Rodízio com base em {label(previous.month+'-01')}</p>}
     </section>
     <section className="panel task-list" aria-label="Ajustar a escala">
-      <Shortcut to="/montar/servicos" icon={ListChecks} title="Serviços e quantidades" detail="Dias, horários e pessoas por posto"/>
+      <Shortcut to="/montar/servicos" icon={ListChecks} title="Serviços e quantidades" detail="Postos, horários e quem pode atender"/>
       <Shortcut to="/painel" icon={CalendarMinus2} title="Indisponibilidades" detail={absences}/>
       <Shortcut to="/montar/extra" icon={CalendarPlus2} title="Incluir serviço extra" detail="Adicionar uma data nesta equipe"/>
       <Shortcut to="/montar/integrantes" icon={Users} title="Integrantes" detail="Dias, postos e serviços permitidos"/>
@@ -94,7 +94,7 @@ export function PlanningHome({context,open,disabled,feedback,previousSaved}:Home
       <details>
         <summary><Settings2 size={20} aria-hidden/>Mais opções<ChevronRight aria-hidden size={18}/></summary>
         <Shortcut to="/montar/postos" icon={Network} title="Cargos e postos" detail="Definir as funções da equipe"/>
-        <Shortcut to="/montar/tipos" icon={ClipboardList} title="Tipos de serviço" detail="Cadastrar tipos e escolher quem pode atender"/>
+        <Shortcut to="/montar/tipos" icon={ClipboardList} title="Tipos de serviço" detail="Criar, arquivar e editar por pessoa"/>
         {team==='porteiros'&&<Shortcut to="/montar/ciclos" icon={Users} title="Ciclos e duplas" detail="Ordem dos porteiros e reforços"/>}
         <Shortcut to="/cadastros" icon={UserRoundCog} title="Cadastros e acessos" detail="Pessoas, equipes e graus"/>
         <Shortcut to="/montar/dyad" icon={FileInput} title="Recuperar do Dyad" detail="Conferir o catálogo antigo"/>

@@ -6,13 +6,16 @@ import type {ServiceAccess} from '@/lib/serviceAccess'
 import {applySuggestions,historicalDays,historicalTeam,serviceSuggestions} from '@/lib/dyadSuggestions'
 import {weekdays} from '@/lib/dyad'
 
-type Props={roster:Roster;setup:TeamSetup;access:ServiceAccess;busy:boolean;org:string;destination:string
+type Props={roster:Roster;setup:TeamSetup;access:ServiceAccess;busy:boolean;org:string;destination:string;historical?:boolean
   saveSetup:(s:TeamSetup)=>Promise<void>;saveServices:(v:ServiceAccess)=>Promise<void>}
-export default function DyadRestore({roster,setup,access,busy,org,destination,saveSetup,saveServices}:Props){
+export default function DyadRestore({roster,setup,access,busy,org,destination,historical,saveSetup,saveServices}:Props){
   const [data,setData]=useState<Catalog>()
   const [selected,select]=useState<string[]>([])
   const team=historicalTeam[roster.team]
+  const showHistory=historical??(destination==='jardim-presidente'&&org==='Jardim Presidente')
   const suggestions=serviceSuggestions(access)
+  const missing=suggestions.filter(s=>!s.exists&&!s.archived).length
+  const remaining=Math.max(0,48-access.custom.length)
   const [checked,choose]=useState<string[]>([])
   const [pending,wait]=useState(false)
   const [feedback,say]=useState('')
@@ -32,9 +35,9 @@ export default function DyadRestore({roster,setup,access,busy,org,destination,sa
   return <fieldset className="stack" disabled={busy||pending}>
     <legend className="font-bold">Recuperar estrutura do Dyad</legend>
     <p>{org} · {panelNames[roster.team]}</p>
-    {destination==='jardim-presidente'&&org==='Jardim Presidente'&&!data&&<>
+    {showHistory&&!data&&<>
       <h3>Catálogo de junho de 2026</h3>
-      <p className="muted">18 tipos de serviço no Dyad. Consulte as opções e escolha quais adicionar a esta equipe. As escalas e habilitações atuais serão preservadas.</p>
+      <p className="muted">O Dyad tinha 18 tipos de serviço. Consultar o catálogo preserva as escalas e habilitações atuais.</p>
       <div className="record stack">
         <strong>{team.name}</strong>
         <span>{team.posts}</span>
@@ -46,18 +49,21 @@ export default function DyadRestore({roster,setup,access,busy,org,destination,sa
         <p className="muted">A reunião de encarregados segue a regra atual do primeiro sábado às 14h. Esta consulta não altera o calendário da equipe.</p>
       </details>
       <h3>15 tipos sem dia fixo</h3>
-      <p className="muted">Se um serviço já existe com outro nome, mantenha apenas o atual. Para reativar um tipo arquivado, abra Tipos de serviço.</p>
-      {suggestions.map(({name,archived,exists,similar})=><label key={name} className="record line">
-        <input type="checkbox" disabled={archived||exists} checked={selected.includes(name)} onChange={e=>select(e.target.checked?[...selected,name]:selected.filter(n=>n!==name))}/>
-        <span>{name}{archived?' · Arquivado':exists?' · Já existe':''}{similar&&<small className="muted block">Confira se equivale a “{similar}”.</small>}</span>
-      </label>)}
-      <button type="button" className="action" disabled={!selected.length} onClick={()=>void perform(async()=>{
+      <p className="muted">Escolha quem pode atender em Tipos de serviço. Para marcar uma data, abra {historical?'Serviços e quantidades':'Dias fixos e recorrências'}.</p>
+      {missing>remaining&&<p className="notice">A equipe pode ter até 48 tipos adicionais. Há espaço para mais {remaining}.</p>}
+      {suggestions.map(({name,archived,exists,similar})=>archived||exists?
+        <p key={name} className="record">{name} · {archived?'Arquivado':'Na equipe'}</p>:
+        <label key={name} className="record line">
+          <input type="checkbox" disabled={!selected.includes(name)&&selected.length>=remaining} checked={selected.includes(name)} onChange={e=>select(e.target.checked?[...selected,name]:selected.filter(n=>n!==name))}/>
+          <span>{name}{similar&&<small className="muted block">Este serviço fica separado de “{similar}”.</small>}</span>
+        </label>)}
+      {missing>0&&remaining>0&&<button type="button" className="action" disabled={!selected.length} onClick={()=>void perform(async()=>{
         await saveServices(applySuggestions(access,selected))
         select([]);say('Tipos adicionados. Escolha quem pode atender em Tipos de serviço.')
-      })}>Adicionar à equipe ({selected.length})</button>
+      })}>Adicionar à equipe ({selected.length})</button>}
     </>}
-    <details className="record" open={destination!=='jardim-presidente'||!!data}>
-    <summary>{destination==='jardim-presidente'?'Usar outro catálogo':'Abrir catálogo do Dyad'}</summary>
+    <details className="record" open={!showHistory||!!data}>
+    <summary>{showHistory?'Usar outro catálogo':'Abrir catálogo do Dyad'}</summary>
     <p className="muted">Selecione o catálogo JSON gerado localmente para o destino <strong className="block" style={{overflowWrap:'anywhere'}}>{destination}</strong>. Não envie o backup do banco. A leitura fica neste dispositivo.</p>
     <label className="field">Abrir catálogo de estrutura<input type="file" accept=".json,application/json" onChange={e=>{
       const file=e.target.files?.[0];e.target.value=''

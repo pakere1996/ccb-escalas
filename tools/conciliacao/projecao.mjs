@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { encodeConfig, teamLinks } from '../../src/lib/collective.ts'
-import { serviceSuggestions, applySuggestions } from '../../src/lib/dyadSuggestions.ts'
+import { withHistoricalServices } from '../../src/lib/dyadSuggestions.ts'
 import { effectiveServices } from '../../src/lib/serviceAccess.ts'
 import { defaultSetup, profileFor } from '../../src/lib/teamSetup.ts'
 import { originalTeams, teams } from '../../src/types/model.ts'
@@ -54,12 +54,6 @@ function gateRules(original,names) {
   return gate
 }
 
-function catalog(team) {
-  const access={team,custom:[],members:[]}
-  const types=serviceSuggestions(access).filter(item=>!item.similar&&!item.exists&&!item.archived)
-  return types.length?applySuggestions(access,types.map(item=>item.name)):access
-}
-
 // Operação exclusivamente em memória. Cada execução cria uma proposta nova
 // para uma única congregação. Não vincular contas nem unificar nomes por equipe.
 export function projetar({base,rotations},org) {
@@ -82,7 +76,8 @@ export function projetar({base,rotations},org) {
       porteiros:setup.gate,
     }
     setup.profiles=names.map(name=>profileFor(setup,name,rules))
-    const access=effectiveServices(catalog(team),names,rules)
+    const catalog=withHistoricalServices({team,custom:[],members:[]})
+    const access=effectiveServices(catalog,names,rules)
     const links=teamLinks({people,memberships},org,team)
     configs[team]=encodeConfig({setup,access,revision:null},links)
   }
