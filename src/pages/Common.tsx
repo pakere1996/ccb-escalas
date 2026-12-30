@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import {useQueryClient} from '@tanstack/react-query'
+import {requestConfig} from '@/lib/teamRpc'
+import {Link} from 'react-router-dom'
 import { CalendarDays, FileUp } from 'lucide-react'
 import { datesForRule, readStructure, serviceDates, weekdays, type Structure } from '@/lib/dyad'
 import { fmt, label } from '@/lib/logic'
@@ -11,7 +14,7 @@ function example(org: string, destino: string): Structure {
     formato: 'ccb-estrutura/v1', destino, comum: { id: 'exemplo', nome: org },
     cargos: [...teams.map(team => ({
       id: team, nome: teamNames[team], postos: posts[team].map((nome, i) => ({ id: team + i, nome })),
-    })), { id: 'musica', nome: 'Organistas', postos: [] }],
+    }))],
     tipos_servico: [{ id: 'c', nome: 'Culto' }, { id: 'e', nome: 'Ensaio local' }],
     dias_servico: [
       { id: 'domingo', tipo_servico_id: 'c', dia_semana: 0, ordinal: null, hora_inicio: '19:30', hora_fim: null },
@@ -24,6 +27,10 @@ export default function Common({ me, org, month }: ScreenProps) {
   const [reference, setReference] = useState<Structure | null>(null)
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
+  const [name,rename]=useState(org)
+  const [updating,setUpdating]=useState(false)
+  const [notice,say]=useState('')
+  const client=useQueryClient()
   const [weekday, setWeekday] = useState(0)
   const [ordinal, setOrdinal] = useState(0)
   if (!me.active || !me.admin) return null
@@ -44,6 +51,22 @@ export default function Common({ me, org, month }: ScreenProps) {
   }
 
   return <div className="stack">
+    <section className="panel stack">
+      <h2>Cadastro da comum</h2>
+      <p className="muted">A alteração vale para todos os participantes desta instalação. Os vínculos das equipes serão mantidos.</p>
+      <label className="field">Nome da comum<input value={name} maxLength={100} onChange={e=>rename(e.target.value)}/></label>
+      <button className="secondary" disabled={updating||!name.trim()||name.trim()===org} onClick={async()=>{
+        setUpdating(true);say('')
+        try{
+          const result=await requestConfig(me,'som','rename',{before:org,name:name.trim()}) as {name:string}
+          rename(result.name);setReference(null)
+          await client.invalidateQueries({queryKey:['workspace']});say('Nome salvo.')
+        }catch{say('Não foi possível atualizar a comum. Verifique a versão do banco e recarregue a tela.')}
+        finally{setUpdating(false)}
+      }}>Salvar nome</button>
+      {notice&&<p role="status">{notice}</p>}
+      <Link className="action" to="/montar">Configurar cargos, serviços e escalas</Link>
+    </section>
     <section className="panel stack">
       <div className="split">
         <div><small className="eyebrow">Comum</small><h2>{org}</h2></div>

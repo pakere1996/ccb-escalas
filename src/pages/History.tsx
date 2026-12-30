@@ -7,6 +7,7 @@ import { fmt, label, patterns, shortDays, stamp } from '@/lib/logic'
 import { grades, services, shifts, statusText, teamNames, type Audit, type ScreenProps } from '@/types/model'
 
 const entities: Record<string, string> = {
+  ccb_orgs:'Comum', ccb_team_configs:'Configuração da equipe',
   ccb_exchange: 'Escala e trocas', ccb_people: 'Cadastros', ccb_memberships: 'Vínculos de equipe', ccb_grades: 'Graus',
   ccb_blocks: 'Indisponibilidades', ccb_confirmations: 'Confirmações mensais',
   ccb_reports: 'Serviços extras', ccb_snapshots: 'Referências do Excel',

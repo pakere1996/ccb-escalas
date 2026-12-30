@@ -1,15 +1,17 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { ArrowUp, Check, Pencil, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Check, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/Shared'
 import { shortDays } from '@/lib/logic'
 import type { RotationRules } from '@/lib/autoRoster'
 import type { TeamSetup } from '@/lib/teamSetup'
-import { addServiceType, newQualifications, serviceCatalog, serviceChoices, serviceTitle, setMemberServices, type ServiceAccess } from '@/lib/serviceAccess'
+import { addServiceType, changeServiceType, isServiceInactive, newQualifications, serviceCatalog, serviceChoices,
+  serviceTitle, serviceTypeUses, setMemberServices, type ServiceAccess, type ServiceChange } from '@/lib/serviceAccess'
 import { panelNames, type Roster } from '@/types/draft'
 import './MemberServices.css'
 
 type Props = {
   setup?: TeamSetup
+  protectedTypes?: string[]
   roster: Roster
   rules?: RotationRules
   access: ServiceAccess
@@ -18,7 +20,7 @@ type Props = {
   editDays: (name: string) => void
   moveUp?: (index: number) => void
 }
-type Editor = { kind: 'person' | 'type' | 'new'; key: string }
+type Editor = { kind: 'person' | 'type' | 'new' | 'manage'; key: string }
 type Member = { name: string; index: number; choices: ReturnType<typeof serviceChoices> }
 type Entry = { key: string; label: string; selected: boolean; locked?: string }
 
@@ -26,7 +28,7 @@ const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's')
 const searchKey = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 const active = (member: Member) => member.choices.filter(c => c.selected).map(c => c.service)
 
-export default function MemberServices({ roster, rules, setup, access, busy, save, editDays, moveUp }: Props) {
+export default function MemberServices({ roster, rules, setup, protectedTypes, access, busy, save, editDays, moveUp }: Props) {
   const [view, setView] = useState<'person' | 'type'>('person')
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<Editor>()
@@ -42,6 +44,7 @@ export default function MemberServices({ roster, rules, setup, access, busy, sav
   const term = searchKey(query)
   const list = byPerson ? people.filter(m => searchKey(m.name).includes(term)) : []
   const types = byPerson ? [] : catalog.filter(s => searchKey(serviceTitle(s)).includes(term))
+  const archived = byPerson ? [] : (access.inactive ?? []).filter(s=>searchKey(s).includes(term))
 
   function show(next: typeof view) {
     setView(next)
@@ -54,7 +57,7 @@ export default function MemberServices({ roster, rules, setup, access, busy, sav
     setEditor({kind, key})
   }
   function close(message = '') {
-    if (message && editor?.kind === 'new') show('type')
+    if (message && (editor?.kind === 'new' || editor?.kind === 'manage')) show('type')
     setEditor(undefined)
     setReceipt(message)
     const button = trigger.current
@@ -73,12 +76,12 @@ export default function MemberServices({ roster, rules, setup, access, busy, sav
       <button type="button" aria-pressed={byPerson} onClick={() => show('person')}>Por pessoa</button>
       <button type="button" aria-pressed={!byPerson} onClick={() => show('type')}>Por serviço</button>
     </div>
-    {(byPerson ? people.length : catalog.length) >= 8 && <input type="search" value={query}
+    {(byPerson ? people.length : catalog.length+(access.inactive?.length ?? 0)) >= 8 && <input type="search" value={query}
       aria-label={byPerson ? 'Buscar integrante' : 'Buscar serviço'} placeholder={byPerson ? 'Buscar integrante' : 'Buscar serviço'}
       onChange={e => setQuery(e.target.value)}/>}
     {receipt && <p role="status" className="receipt"><Check aria-hidden/>{receipt}</p>}
     {byPerson && !people.length ? <p className="muted">Adicione o primeiro integrante abaixo.</p>
-      : !list.length && !types.length && <p className="muted" role="status">Nenhum resultado. Tente outro nome.</p>}
+      : !list.length && !types.length && !archived.length && <p className="muted" role="status">Nenhum resultado. Tente outro nome.</p>}
     <ul>
       {list.map(member => {
         const { name, index } = member
@@ -117,11 +120,88 @@ export default function MemberServices({ roster, rules, setup, access, busy, sav
             </span>
             <Pencil size={17} aria-hidden/><span className="sr-only">Editar integrantes</span>
           </button>
+          {access.custom.includes(type) && <button type="button" className="text-button" disabled={busy}
+            aria-label={'Gerenciar tipo '+type} aria-haspopup="dialog" onClick={e=>open(e.currentTarget,'manage',type)}>
+            Gerenciar tipo
+          </button>}
         </li>
       })}
     </ul>
-    {editor && <ServiceSheet {...{editor, people, rules, access, busy, save, close}}/>}
+    {!!archived.length && <details open={!!term}>
+      <summary className="py-3 font-semibold text-primary">Tipos arquivados ({archived.length})</summary>
+      <p className="muted">As regras ficam suspensas até a reativação do tipo.</p>
+      <ul>{archived.map(type=><li key={type}>
+        <button type="button" className="ms-row" disabled={busy} aria-haspopup="dialog"
+          onClick={e=>open(e.currentTarget,'manage',type)}>
+          <span><strong>{type}</strong><span>Gerenciar ou reativar</span></span>
+          <ArchiveRestore size={17} aria-hidden/>
+        </button>
+      </li>)}</ul>
+    </details>}
+    {editor && (editor.kind==='manage' ?
+      <TypeSheet type={editor.key} {...{roster,setup,protectedTypes,access,busy,save,close}}/> :
+      <ServiceSheet {...{editor, people, rules, access, busy, save, close}}/>)}
   </section>
+}
+
+type TypeSheetProps = Pick<Props,'access'|'busy'|'save'|'roster'|'setup'|'protectedTypes'> & {
+  type:string
+  close:(message?:string)=>void
+}
+
+function TypeSheet({type,roster,setup,protectedTypes,access,busy,save,close}:TypeSheetProps) {
+  const [input,setInput]=useState(type)
+  const [removing,setRemoving]=useState(false)
+  const [failure,setFailure]=useState('')
+  const [saving,setSaving]=useState(false)
+  const sending=useRef(false)
+  const locked=busy||saving
+  const links={roster,setup,protectedTypes}
+  const uses=serviceTypeUses(access,type,links)
+  const archived=isServiceInactive(access,type)
+  async function apply(change:ServiceChange) {
+    if (locked || sending.current) return
+    sending.current=true
+    setSaving(true)
+    setFailure('')
+    try {
+      const next=changeServiceType(access,type,change,links)
+      await save(next)
+      const title={rename:'Nome salvo',archive:'Tipo arquivado',restore:'Tipo reativado',delete:'Tipo excluído'}
+      close(title[change.action]+' · '+(change.action==='rename'?change.name.trim():type))
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'Não foi possível salvar o tipo de serviço.')
+    } finally {
+      sending.current=false
+      setSaving(false)
+    }
+  }
+  return <Modal title={removing?'Excluir tipo de serviço?':'Gerenciar tipo'} onClose={()=>{if(!locked&&!sending.current)close()}}>
+    <div className="ms-sheet" aria-busy={saving}>
+      <strong>{type} · {panelNames[access.team]}</strong>
+      {removing ? <>
+        <p>Esta ação remove o tipo deste cadastro. Para pausar o uso e manter o nome, escolha arquivar.</p>
+        <button type="button" className="secondary" disabled={locked} onClick={()=>{setFailure('');setRemoving(false)}}>Voltar</button>
+        <button type="button" className="danger" disabled={locked} onClick={()=>apply({action:'delete'})}>Confirmar exclusão</button>
+      </> : <>
+        {!!uses.length && <p className="notice">Este tipo tem vínculos com {uses.join(', ')}. Para renomear ou excluir, retire os vínculos primeiro.</p>}
+        {!uses.length && <form className="ms-sheet" onSubmit={e=>{e.preventDefault();void apply({action:'rename',name:input})}}>
+          <label className="field">Nome do tipo<input value={input} disabled={locked} maxLength={80} required
+            onChange={e=>{setInput(e.target.value);setFailure('')}}/></label>
+          <button type="submit" className="action" disabled={locked||!input.trim()||input.trim()===type}>Salvar nome</button>
+        </form>}
+        <p className="muted">{archived?'Ao reativar, as habilitações e as recorrências ativas voltarão a valer nas próximas escalas.':
+          'Arquivar suspende as novas sugestões e as recorrências. As habilitações, as indisponibilidades e as escalas salvas serão mantidas.'}</p>
+        {archived?<button type="button" className="secondary" disabled={locked} onClick={()=>apply({action:'restore'})}>
+          <ArchiveRestore aria-hidden size={18}/>Reativar tipo</button>:
+          <button type="button" className="secondary" disabled={locked} onClick={()=>apply({action:'archive'})}>
+            <Archive aria-hidden size={18}/>Arquivar tipo</button>}
+        {!uses.length && <button type="button" className="danger" disabled={locked} onClick={()=>{setFailure('');setRemoving(true)}}>
+          <Trash2 aria-hidden size={18}/>Excluir tipo</button>}
+      </>}
+      {failure && <p role="alert">{failure}</p>}
+    </div>
+  </Modal>
 }
 
 type SheetProps = Pick<Props,'access'|'busy'|'save'|'rules'> & {

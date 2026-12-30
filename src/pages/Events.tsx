@@ -92,7 +92,7 @@ export default function Events(props: ScreenProps & { onMonthChange?: (month: st
         </select></label>
         <label className="field">Tipo de serviço<select value={filterType} onChange={e => changeFilters({ service: e.target.value })}>
           <option value="">Todos os tipos</option>
-          {services.map(service => <option key={service} value={service}>{service}</option>)}
+          {Array.from(new Set([...services,...Object.values(props.catalog??{}).flat(),...reports.map(r=>r.service)])).map(service => <option key={service} value={service}>{service}</option>)}
         </select></label>
         <label className="field">Origem<select value={grade} onChange={e=>changeFilters({ grade: e.target.value })}><option value="">Todos os graus</option>
           {Object.entries(grades).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>

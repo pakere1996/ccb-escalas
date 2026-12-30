@@ -137,3 +137,108 @@ test('Recuperação local preserva dados, permissões por linha e gatilhos', asy
       [{ record_id: block.id, actor_id: person(member) }])
   })
 })
+
+const privateTables=['team_configs','publications','published_slots','exchange_requests']
+const integratedTables=['ccb_orgs',...tableKeys.map(k=>'ccb_'+k),...privateTables]
+const archiveSchema='ccb_archive_20261230000200'
+async function integratedContents(db,archive=false) {
+  const state={}
+  for(const name of integratedTables){
+    const schema=archive?archiveSchema:privateTables.includes(name)?'ccb_private':'public'
+    const {rows}=await db.query(`select to_jsonb(t) as item from ${schema}.${name} t order by id`)
+    assert.ok(rows.length>0,name)
+    state[name]=rows
+  }
+  state.users=(await db.query('select id from auth.users order by id')).rows
+  return state
+}
+
+test('Recuperação da integração preserva as quatro tabelas privadas e a separação dos acessos',async t=>{
+  const source=new PGlite()
+  let expected,archive,config,offer
+  const month='2099-01-01'
+  const profile=id=>({
+    membership_id:id,active:true,posts:['posto'],week:Array.from({length:7},()=>[0,1,2]),
+    start:'',end:'',solo:true,limit:0,skipFirst:false,skipLast:false,
+  })
+  const types=['Serviço de teste']
+  const settings={
+    revision:null,
+    setup:{
+      team:'organistas',profiles:[profile(uuid(50)),profile(uuid(51))],schedule:null,
+      roles:[{id:'cargo',name:'Música',active:true,posts:[{id:'posto',name:'Apoio',active:true}]}],
+    },
+    access:{team:'organistas',custom:types,members:[50,51].map(i=>({membership_id:uuid(i),services:types}))},
+  }
+  const exchange=async(db,action='read',data={})=>(await db.query(
+    "select public.ccb_exchange($1,'organistas',$2,$3,$4) as agenda",[org,month,action,JSON.stringify(data)]
+  )).rows[0].agenda
+  const read=async db=>(await db.query("select public.ccb_team_config($1,'organistas','read','{}') as doc",[org])).rows[0].doc
+  try{
+    await seed(source)
+    await source.exec(sql('migrations/20261230000100_ccb_trocas.sql'))
+    await source.exec(sql('migrations/20261230000200_ccb_integracao.sql'))
+    await asUser(source,admin)
+    await source.query(`insert into ccb_memberships(id,org_id,person_id,team,starts_on)
+      values ($1,$2,$3,'organistas','2020-01-01'),($4,$2,$5,'organistas','2020-01-01')`,
+    [uuid(50),org,person(member),uuid(51),person(manager)])
+    config=(await source.query("select public.ccb_team_config($1,'organistas','save',$2) as doc",
+      [org,JSON.stringify(settings)])).rows[0].doc
+    const assignments=[50,51].map((i,n)=>({
+      membership_id:uuid(i),service:types[0],post:'Apoio',date:'2099-01-'+(14+7*n),shift:'night',
+    }))
+    const {rows}=await source.query(`
+      insert into ccb_snapshots(org_id,team,month,version,assignments) values ($1,'organistas',$2,'v1',$3)
+      returning jsonb_build_object('snapshot_id',id,'updated_at',updated_at) as doc`,
+    [org,month,JSON.stringify(assignments)])
+    const {revision,slots}=await exchange(source,'publish',rows[0].doc)
+    await asUser(source,member)
+    const result=await exchange(source,'offer',{revision,from_slot:slots[0].id,to_slot:slots[1].id})
+    offer={revision,id:result.requests[0].id}
+    await source.exec('reset role')
+    expected=await integratedContents(source)
+    archive=await source.dumpDataDir('none')
+  }finally{await source.close()}
+
+  const db=new PGlite({loadDataDir:archive})
+  t.after(()=>db.close())
+  assert.equal((await db.query(sql('diagnostico.sql'))).rows[0].cenario,'integracao_detectada')
+  assert.deepEqual(await integratedContents(db),expected)
+  await asUser(db,outside)
+  await assert.rejects(read(db))
+  await assert.rejects(exchange(db))
+  await asUser(db,admin)
+  assert.deepEqual(await read(db),config)
+  await asUser(db,manager)
+  await assert.rejects(read(db))
+  await assert.rejects(db.exec('select * from ccb_private.team_configs'),{code:'42501'})
+  assert.equal((await exchange(db)).requests[0].incoming,true)
+  await db.exec('reset role')
+  await assert.rejects(db.exec(sql('rollback/20261230000200_ccb_integracao.sql')),/Integração em uso/)
+  await db.exec('rollback')
+  assert.deepEqual(await integratedContents(db),expected)
+  await asUser(db,manager)
+  const accepted=await exchange(db,'accept',offer)
+  assert.equal(accepted.requests[0].status,'accepted')
+  assert.equal(accepted.slots[0].mine,true)
+  await db.exec('reset role')
+
+  // A saída conservadora desativa a API inteira preservando todas as linhas.
+  const before=await integratedContents(db)
+  const close=sql('rollback/arquivar_integracao.sql')
+  await db.exec(close)
+  assert.deepEqual(await integratedContents(db,true),before)
+  const status=(await db.query(sql('diagnostico.sql'))).rows[0]
+  assert.equal(status.cenario,'integracao_arquivada')
+  assert.equal(status.arquivo_integracao,true)
+  await assert.rejects(db.exec(close),/arquivo de integração já existe/)
+  await db.exec('rollback')
+  assert.deepEqual(await integratedContents(db,true),before)
+  for(const role of ['anon','authenticated']) {
+    await db.exec('set role '+role)
+    await assert.rejects(db.exec('select * from '+archiveSchema+'.team_configs'),{code:'42501'})
+    await assert.rejects(read(db),{code:'42883'})
+    await assert.rejects(exchange(db),{code:'42883'})
+    await db.exec('reset role')
+  }
+})

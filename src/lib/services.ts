@@ -25,7 +25,9 @@ export function serviceKey(value: string): string {
   if (/^ensaio(?: local)?\s*[+/]\s*culto(?: oficial)?$/i.test(clean)) return 'Ensaio local + culto'
   const known = aliases.get(token(clean))
   if (known) return known
-  const lower = clean.toLocaleLowerCase('pt-BR').replace(/\bccb\b/g, 'CCB')
+  const lower = clean.toLocaleLowerCase('pt-BR').replace(/\b(ccb|rma|rmg)\b/g, value=>value.toUpperCase())
+  if (/^rm[ag] - /i.test(lower)) return lower.slice(0,6)+lower.slice(6,7).toUpperCase()+lower.slice(7)
+  if (lower==='santa ceia') return 'Santa Ceia'
   return lower.slice(0, 1).toLocaleUpperCase('pt-BR') + lower.slice(1)
 }
 

@@ -16,6 +16,7 @@ type Props = {
   save: (next: TeamSetup) => Promise<void>
   busy: boolean
   view: 'roles' | 'people'
+  linkedOnly?:boolean
 }
 
 type Post = Role['posts'][number]
@@ -53,7 +54,7 @@ function weekSummary(profile: Profile) {
   return when + periods
 }
 
-export default function TeamSetupEditor({ roster, setup, rules, save, busy, view }: Props) {
+export default function TeamSetupEditor({ roster, setup, rules, save, busy, view, linkedOnly }: Props) {
   const [edit, setEdit] = useState<Edit>()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -99,14 +100,14 @@ export default function TeamSetupEditor({ roster, setup, rules, save, busy, view
   return <section className="ts-editor" aria-label={people ? 'Cadastro de integrantes' : 'Cargos e postos'}>
     <div className="split">
       <h3>{people ? 'Disponibilidade habitual' : 'Cargos e postos'}</h3>
-      {people ? <button type="button" className="text-button" disabled={locked} aria-haspopup="dialog"
+      {people ? linkedOnly ? <span className="muted">Inclua vínculos em Cadastros</span> : <button type="button" className="text-button" disabled={locked} aria-haspopup="dialog"
         onClick={e => open(e.currentTarget, {kind:'person'})}><UserPlus aria-hidden/>Novo integrante</button> :
         <button type="button" className="text-button" disabled={locked || atLimit} aria-haspopup="dialog"
           onClick={e => open(e.currentTarget, {kind:'role'})}><Plus aria-hidden/>Novo cargo</button>}
     </div>
     {success && <p className="receipt" role="status"><Check aria-hidden/>{success}</p>}
     {people ? <>
-      <p className="muted">Toque no nome para ajustar os dias, turnos e postos. Em Equipe, escolha os serviços que cada pessoa pode atender.</p>
+      <p className="muted">Toque no nome para ajustar os dias, turnos e postos. Em Tipos de serviço, escolha os serviços que cada pessoa pode atender.</p>
       {names.length >= 7 && <input type="search" aria-label="Buscar por nome" placeholder="Buscar por nome"
         value={query} onChange={e => setQuery(e.target.value)}/>}
       {!filtered.length && <p className="muted" role="status">{names.length ? 'Nenhum nome encontrado.' : 'Cadastre o primeiro integrante desta equipe.'}</p>}
@@ -114,13 +115,15 @@ export default function TeamSetupEditor({ roster, setup, rules, save, busy, view
         const profile = profileFor(setup,name,rules)
         const posts = availablePosts(setup,profile)
         const label = !profile.active ? 'Inativo' : !posts.length ? 'Sem posto ativo' :
-          setup.profiles.some(p => p.name === name) ? 'Personalizado' : 'Padrão da equipe'
+          setup.profiles.some(p => p.name === name) ? 'Personalizado' : linkedOnly ? 'Aguardando confirmação' : 'Padrão da equipe'
         return <li key={name}>
           <button type="button" className="ts-row" aria-haspopup="dialog" disabled={locked}
             onClick={e => open(e.currentTarget,{kind:'person', name})}>
             <span>
               <strong>{name}</strong>
-              <span>{weekSummary(profile)}</span>
+              {profile.mainRole&&<span>{setup.roles.find(r=>r.id===profile.mainRole)?.name}</span>}
+              {profile.joined&&<span>Ingresso em {fmt(profile.joined)}</span>}
+              {(!linkedOnly || setup.profiles.some(p=>p.name===name)) && <span>{weekSummary(profile)}</span>}
               <span>{label} · {howMany(posts.length,'posto')}</span>
               {(profile.start || profile.end) && <span>{[profile.start && 'Desde ' + fmt(profile.start),
                 profile.end && 'Até ' + fmt(profile.end)].filter(Boolean).join(' · ')}</span>}
@@ -198,6 +201,7 @@ function StructureSheet({ setup, edit, locked, error, commit, close, roster }: S
     roster.rows.some(r => r.slots.some(s => key(s.post) === key(current.name)))
   )
   const reason = standard ? 'Este ' + item + ' faz parte do modelo da equipe. Você pode desativá-lo.'
+    : !isPost && role && setup.profiles.some(p=>p.mainRole===role.id) ? 'Este cargo é o principal de um integrante.'
     : !isPost && role?.posts.length ? 'Para excluir este cargo, remova primeiro os postos vinculados.'
     : linked ? 'Posto em uso. Para excluí-lo, retire os vínculos com integrantes, recorrências e postos da escala.' : ''
 
@@ -289,7 +293,7 @@ function ProfileSheet({ setup, name, names, rules, month, locked, error, commit,
   const patch = (data: Partial<Profile>) => set(p => ({...p,...data}))
   const label = name ?? normalized(profile.name)
   const duplicate = !name && names.some(n => key(n) === key(label))
-  const invalidDates = !!((profile.start && !isDate(profile.start)) || (profile.end && !isDate(profile.end)) ||
+  const invalidDates = !!((profile.joined && !isDate(profile.joined)) || (profile.joined && profile.end && profile.joined>profile.end) || (profile.start && !isDate(profile.start)) || (profile.end && !isDate(profile.end)) ||
     (profile.start && profile.end && profile.start > profile.end))
   const max = setup.team === 'porta' ? 4 : 62
   const invalidLimit = limit !== '' && (!Number.isInteger(Number(limit)) || Number(limit) < 0 || Number(limit) > max)
@@ -300,7 +304,7 @@ function ProfileSheet({ setup, name, names, rules, month, locked, error, commit,
   function submit(e: FormEvent) {
     e.preventDefault()
     if (locked || invalid) return
-    const next = {...profile,name:label,limit:Number(limit)}
+    const next = {...profile,id:profile.id??crypto.randomUUID(),name:label,limit:Number(limit)}
     const profiles = saved ? setup.profiles.map(p => p.name === label ? next : p) : [...setup.profiles,next]
     void commit({...setup,profiles},name ? 'Disponibilidade salva · ' + label : 'Integrante cadastrado · ' + label)
   }
@@ -313,9 +317,16 @@ function ProfileSheet({ setup, name, names, rules, month, locked, error, commit,
         {duplicate && <p role="alert">Esse nome já está na equipe. Abra o cadastro existente ou informe um nome distinto.</p>}
         <label className="line"><input type="checkbox" checked={profile.active}
           onChange={e => patch({active:e.target.checked})}/>Participa do rodízio</label>
+        <label className="field">Ingresso na comum<input type="date" max={profile.end||undefined} value={profile.joined??''}
+          onChange={e=>patch({joined:e.target.value})}/></label>
+        <label className="field">Cargo principal<select value={profile.mainRole??''} onChange={e=>patch({mainRole:e.target.value})}>
+          <option value="">Não informado</option>
+          {setup.roles.filter(r=>r.active||r.id===profile.mainRole).map(r=><option key={r.id} value={r.id}>{r.name}{!r.active&&' · Inativo'}</option>)}
+        </select></label>
+        <p className="muted">O cargo identifica a função principal. Os postos e os serviços permitidos são escolhidos separadamente.</p>
         <fieldset className="ts-choice">
           <legend>Cargos e postos</legend>
-          <p className="muted">Marque os postos em que pode atender. Para participar da R.J.M., habilite também o serviço em Equipe.</p>
+          <p className="muted">Marque os postos em que pode atender. Para participar da R.J.M., habilite também o serviço em Tipos de serviço.</p>
           {setup.roles.filter(role => role.posts.length).map(role => <fieldset className="ts-posts" key={role.id}>
             <legend>{role.name}{!role.active && ' · Inativo'}</legend>
             {role.posts.map(post => {
@@ -349,7 +360,7 @@ function ProfileSheet({ setup, name, names, rules, month, locked, error, commit,
               value={limit} placeholder="Sem limite adicional" onChange={e => setLimit(e.target.value)}/>
           </label>
           {invalidLimit && <p role="alert">Use um número inteiro entre 0 e {max}.</p>}
-          <p className="muted">{setup.team==='porta'?'Até quatro por mês. Vazio ou zero aplica o limite de quatro.':'Vazio ou zero mantém os limites da equipe.'}</p>
+          <p className="muted">{setup.team==='porta'?'Até quatro por mês. Vazio ou zero aplica o limite de quatro.':setup.team==='porteiros'?'A reserva mensal não consome o limite. Só contam serviços com posto preenchido.':'Vazio ou zero mantém os limites da equipe.'}</p>
         </fieldset>
         <fieldset className="ts-choice">
           <legend>Período de participação</legend>

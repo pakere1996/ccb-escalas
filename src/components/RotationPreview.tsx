@@ -5,7 +5,7 @@ import { emptyStandardRows, propose, type RotationRules } from '@/lib/autoRoster
 import { draftWarnings, firstSaturday, rehearsal, usesMonthlyPair } from '@/lib/draft'
 import { rehearsalOwner } from '@/lib/autoPorta'
 import { serviceLabel } from '@/lib/services'
-import type { ServiceAccess } from '@/lib/serviceAccess'
+import { activeSchedule, type ServiceAccess } from '@/lib/serviceAccess'
 import type { TeamSetup } from '@/lib/teamSetup'
 import { fmt, label } from '@/lib/logic'
 import { panelNames, type Roster } from '@/types/draft'
@@ -16,13 +16,14 @@ type Props = {
   rules?: RotationRules
   access?: ServiceAccess
   setup?: TeamSetup
+  collective?:boolean
   busy: boolean
   failure: string
   save: (value: Roster) => void
   close: () => void
 }
 
-export default function RotationPreview({roster, previous, rules, access, setup, busy, failure, save, close}: Props) {
+export default function RotationPreview({roster, previous, rules, access, setup, busy, failure, save, close, collective}: Props) {
   const [includeCalendar, setCalendar] = useState(!roster.generated)
   const [replaceEmpty, setReplaceEmpty] = useState(false)
   const empty=useMemo(()=>setup?.schedule?.some(r=>r.active)?emptyStandardRows(roster):[],[roster,setup])
@@ -44,16 +45,16 @@ export default function RotationPreview({roster, previous, rules, access, setup,
     {plan && result && <>
       <p className="receipt" role="status">{plan.assigned} {plan.assigned===1?'posto preenchido':'postos preenchidos'} · {plan.added} {plan.added===1?'novo serviço':'novos serviços'}</p>
       {team === 'porta' && !setup?.schedule && <p className="muted">Reunião de encarregados em {fmt(firstSaturday(roster.month))} às 14h, sem postos da Porta.</p>}
-      {setup?.schedule && <p className="muted">Calendário personalizado · {setup.schedule.filter(r=>r.active).length} regras ativas. Os nomes salvos serão mantidos.</p>}
-      {roster.rows.length>0 && <label className="line"><input type="checkbox" checked={includeCalendar} disabled={busy} onChange={e=>{setCalendar(e.target.checked);setReplaceEmpty(false)}}/>
+      {setup?.schedule && <p className="muted">Calendário personalizado · {activeSchedule(setup,access).schedule?.filter(r=>r.active).length} regras ativas. Os nomes salvos serão mantidos.</p>}
+      {!collective && roster.rows.length>0 && <label className="line"><input type="checkbox" checked={includeCalendar} disabled={busy} onChange={e=>{setCalendar(e.target.checked);setReplaceEmpty(false)}}/>
         Incluir serviços regulares que estiverem faltando</label>}
-      {includeCalendar && empty.length>0 && <><label className="line"><input type="checkbox" checked={replaceEmpty} disabled={busy} onChange={e=>setReplaceEmpty(e.target.checked)}/>
+      {!collective && includeCalendar && empty.length>0 && <><label className="line"><input type="checkbox" checked={replaceEmpty} disabled={busy} onChange={e=>setReplaceEmpty(e.target.checked)}/>
         Refazer serviços padrão sem nomes ({empty.length})</label>
         {replaceEmpty && <p className="notice">Ao salvar, as novas regras substituirão estas linhas vazias do calendário padrão. Confira as datas antes de salvar.</p>}</>}
-      {includeCalendar && roster.rows.length>0 && <p className="muted">Os nomes existentes foram mantidos. Se já cancelou ou remarcou serviços, desmarque a opção para preservar o calendário.</p>}
+      {!collective && includeCalendar && roster.rows.length>0 && <p className="muted">Os nomes existentes foram mantidos. Se já cancelou ou remarcou serviços, desmarque a opção para preservar o calendário.</p>}
       {plan.vacancies>0 && <p className="notice">{plan.vacancies} vaga(s) ainda em aberto. Confira antes de compartilhar.</p>}
       {plan.warnings.map(w=><p className="notice" key={w}>{w}</p>)}
-      <p className="muted">Confira os nomes e os avisos. Salvar mantém esta escala em rascunho na sua área privada.</p>
+      <p className="muted">Confira os nomes e os avisos. {collective?'A referência fica disponível para conferência. A publicação é separada.':'Salvar mantém esta escala em rascunho na sua área privada.'}</p>
       {result.reserve && <strong>{team==='som'?'Extras':'Dupla do mês'} · {result.reserve}</strong>}
       <div className="jp-plan">
         {result.rows.map(row=>{
@@ -70,7 +71,7 @@ export default function RotationPreview({roster, previous, rules, access, setup,
       </div>
       {failure && <p role="alert">{failure}</p>}
       <button className="action" disabled={busy||!result.rows.length} onClick={()=>save(result)}>
-        <Check size={18} aria-hidden/>{busy?'Salvando…':'Salvar escala em rascunho'}
+        <Check size={18} aria-hidden/>{busy?'Salvando…':collective?'Salvar referência para revisão':'Salvar escala em rascunho'}
       </button>
       <button className="secondary" disabled={busy} onClick={close}>Voltar sem salvar</button>
     </>}

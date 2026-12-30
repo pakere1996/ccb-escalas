@@ -4,6 +4,7 @@ import { services, shifts, teams } from '../types/model.ts'
 import type { Assignment, Membership, Person, Report, Shift, Snapshot, Team } from '../types/model.ts'
 
 export const posts: Record<Team, string[]> = {
+  organistas: ['Organista'],
   som: ['Oficial', 'R.J.M.'],
   porta: ['Principal', 'Lateral', 'Lateral (apoio)', 'R.J.M.'],
   porteiros: ['Central', 'Lateral/banheiro', 'Pátio'],
@@ -33,6 +34,7 @@ function isShift(value: unknown): value is Shift {
 // vínculo local, mas não são copiados para as designações persistidas.
 export function parseReference(
   raw: string, team: Team, month: string, people: Person[], memberships: Membership[],
+  catalog?: {services:string[]; posts:string[]},
 ): Pick<Snapshot, 'assignments' | 'warnings' | 'version'> {
   if (raw.length > maxBytes || new TextEncoder().encode(raw).length > maxBytes) {
     throw new Error('O arquivo excede o limite de 1 MiB. Exporte apenas uma equipe e um mês.')
@@ -79,14 +81,15 @@ export function parseReference(
       throw new Error(`${line} Confira os campos do arquivo de referência.`)
     }
     const { name, date, shift: originalShift, service: originalService, post } = entry
-    const service = typeof originalService === 'string' ? serviceKey(originalService) : ''
+    const normal = typeof originalService === 'string' ? serviceKey(originalService) : ''
+    const service=catalog?.services.find(s=>serviceKey(s)===normal)??normal
     if (!text(name, 120)) throw new Error(`${line} Nome inválido.`)
     if (typeof date !== 'string' || !isDate(date) || date.slice(0, 7) !== month.slice(0, 7)) {
       throw new Error(`${line} Data inválida ou fora do mês selecionado.`)
     }
     if (!isShift(originalShift)) throw new Error(`${line} Turno inválido.`)
-    if (!text(originalService, 100) || !services.includes(service)) throw new Error(`${line} Serviço inválido.`)
-    if (typeof post !== 'string' || !posts[team].includes(post)) throw new Error(`${line} Posto inválido para a equipe.`)
+    if (!text(originalService, 100) || !services.includes(service) && !catalog?.services.includes(service)) throw new Error(`${line} Serviço inválido.`)
+    if (typeof post !== 'string' || !(catalog?.posts??posts[team]).includes(post)) throw new Error(`${line} Posto inválido para a equipe.`)
 
     const shift = assignmentShift({ service, date, shift: originalShift })
     const candidates = (byName.get(nameKey(name)) ?? []).filter(m =>

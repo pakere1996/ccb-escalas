@@ -139,7 +139,7 @@ export default function Dashboard(props:Props) {
   </div>
 }
 
-function BlockEditor({editor,close,saved,member,month,save,busy}:Props & {
+function BlockEditor({editor,close,saved,member,month,save,busy,catalog}:Props & {
   editor:Editor; close:()=>void; saved:(message:string)=>void; member:Membership
 }){
   const [draft,set]=useState(editor.block)
@@ -211,7 +211,7 @@ function BlockEditor({editor,close,saved,member,month,save,busy}:Props & {
           const service=e.target.value||null
           update({service,shift:service===RJM?'morning':b.shift})
         }}>
-          <option value="">Todos os serviços</option>{services.map(s=><option key={s} value={s}>{s}</option>)}
+          <option value="">Todos os serviços</option>{Array.from(new Set([...services,...(catalog?.[member.team]??[]),...(draft.service?[draft.service]:[])])).map(s=><option key={s} value={s}>{s}</option>)}
         </select></label></div>
       {b.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
       <label className="line"><input type="checkbox" checked={b.uncertain} onChange={e=>update({uncertain:e.target.checked})}/>Ainda preciso confirmar</label>

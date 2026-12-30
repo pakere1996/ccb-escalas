@@ -141,7 +141,7 @@ test('publicação explícita e trocas com duas contas, sem alterar a referênci
       const snapshot = {
         org_id, id: crypto.randomUUID(), month: date.slice(0, 7) + '-01', team: membership.team,
         version: 'Teste local', assignments: [{
-          date, membership_id: membership.id, shift: 'all', service: 'Culto', post: 'Porta',
+          date, membership_id: membership.id, shift: 'all', service: 'Culto', post: 'Principal',
         }],
       }
       await save({ table: 'snapshots', row: snapshot, create: true })
@@ -160,7 +160,7 @@ test('publicação explícita e trocas com duas contas, sem alterar a referênci
     assert.deepEqual((await perform(first)).next, left.next)
     const todayPublication = await publishDay(now)
     assert.deepEqual((await perform(first)).next, {
-      id: todayPublication.slots[0].id, date: now, team: 'porta', post: 'Porta', shift: 'all', service: 'Culto',
+      id: todayPublication.slots[0].id, date: now, team: 'porta', post: 'Principal', shift: 'all', service: 'Culto',
     })
     assert.equal((await perform(second)).next.date, a.date)
   })

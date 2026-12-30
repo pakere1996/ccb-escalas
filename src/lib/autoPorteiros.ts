@@ -1,5 +1,5 @@
 import { addMonth, isDate } from './calendar.ts'
-import { isBlocked, serviceOrder } from './draft.ts'
+import { isBlocked, serviceOrder, timesOverlap } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
 import { allowsService, type ServiceAccess } from './serviceAccess.ts'
 import { activePosts, atLimit, canReserve, eligiblePost, type TeamSetup } from './teamSetup.ts'
@@ -60,8 +60,9 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     const matches = roster.people.filter(person => key(person) === key(name))
     return matches.length === 1 ? matches[0] : ''
   }
-  function unavailable(row: ServiceRow, slot: Slot) {
-    if (!eligiblePost(setup,slot.name,row,slot.post) || atLimit(setup,slot.name,roster,row.id)) {
+  function unavailable(row: ServiceRow, slot: Slot, pairSlots?: Slot[]) {
+    const check = pairSlots ? {...row,slots:pairSlots} : row
+    if (!eligiblePost(setup,slot.name,check,slot.post) || (!pairSlots && atLimit(setup,slot.name,roster,row.id))) {
       notices.add(dayMonth(row)+' · Confira o cadastro, o horário e o limite de '+slot.name+'.')
       return true
     }
@@ -73,8 +74,7 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
       notices.add(dayMonth(row) + ' · ' + slot.name + ' está indisponível para ' + serviceKey(row.service) + '.')
       return true
     }
-    const overlap = rows.some(other => other !== row && other.date === row.date &&
-      (!other.time || !row.time || other.time.split('/').some(t => row.time.split('/').some(u => u.trim() === t.trim()))) &&
+    const overlap = rows.some(other => other !== row && timesOverlap(row,other) &&
       other.slots.some(s => key(s.name) === key(slot.name)))
     if (overlap) notices.add(dayMonth(row) + ' · Confira o conflito de horário de ' + slot.name + '.')
     return overlap
@@ -207,7 +207,12 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
   for (const row of rows) {
     const service = serviceKey(row.service)
     if (service === RJM && !row.slots.length) {
-      for (const name of pair) if (unavailable(row, { post: 'Pátio', name })) conflict = true
+      const slots = pair.map(name => ({ post: 'Pátio', name }))
+      for (const slot of slots) if (unavailable(row, slot, slots)) conflict = true
+      if (slots.every(slot=>setup?.profiles.find(p=>p.name===slot.name)?.solo===false)) {
+        notices.add(dayMonth(row) + ' · A dupla mensal precisa de um acompanhante habilitado.')
+        conflict = true
+      }
     } else if (service === 'Reunião de encarregados' || service === 'Culto extra') {
       const base=standardSlots(row)
       if ((service === 'Culto extra' || rules.pairForMeeting) && base.length === 2 &&

@@ -53,6 +53,12 @@ export function printTable(roster: Roster, porta: PortaRule[] = [], pending: str
     return name + '*'
   }
 
+  // A compact meeting column may contain several distinct assignments.
+  function meetingPerson(slot: Slot) {
+    const standard = team === 'organistas' ? 'Organista' : RJM
+    return (slot.post === standard ? '' : slot.post + ' · ') + person(slot)
+  }
+
   for (const date of new Set(sorted.map(r => r.date))) {
     const byDate = sorted.filter(r => r.date === date)
     const day = date.slice(-2) + ' ' + shortDays[new Date(date+'T00:00Z').getUTCDay()]
@@ -71,14 +77,18 @@ export function printTable(roster: Roster, porta: PortaRule[] = [], pending: str
       const hasRegularMeeting = row.service === RJM && row.time === RJM_TIME && rjmColumn
       const target = hasRegularMeeting ? columns.length - 1 : 2
       for (const slot of row.slots) {
+        if (hasRegularMeeting) {
+          columns[target].push(meetingPerson(slot))
+          continue
+        }
         let field = target
         let text = person(slot)
         if (team === 'porteiros') {
           if (slot.post === 'Pátio') field = 4
           else if (slot.post === 'Lateral/banheiro') field = 3
           else if (slot.post !== 'Central') text = slot.post + ' · ' + text
-        } else if (team === 'porta' && !hasRegularMeeting) {
-          if (slot.post.startsWith('Lateral')) field = 3
+        } else if (team === 'porta') {
+          if (slot.post === 'Lateral' || slot.post === 'Lateral (apoio)') field = 3
           else if (!['Principal', RJM].includes(slot.post)) text = slot.post + ' · ' + text
         } else if (!['Oficial', 'Organista', RJM].includes(slot.post)) text = slot.post + ' · ' + text
         columns[field].push(text)
@@ -88,7 +98,7 @@ export function printTable(roster: Roster, porta: PortaRule[] = [], pending: str
         columns[pair ? 4 : target].push(pair ? roster.reserve.trim() || 'A definir' : 'A definir')
       }
       if (together && row === worship) {
-        const people = together.slots.map(person)
+        const people = together.slots.map(meetingPerson)
         columns[columns.length - 1].push(...(people.length ? people : ['A definir']))
       }
       if (team === 'porta' && row.service === rehearsal && roster.generated) {

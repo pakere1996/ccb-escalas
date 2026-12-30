@@ -1,14 +1,14 @@
 import { fillPorta, type PortaRule } from './autoPorta.ts'
 import { fillSound, type SoundRule } from './autoSom.ts'
 import { fillPorteiros, type PorteirosRules } from './autoPorteiros.ts'
-import { isBlocked, meeting, regularServices, rehearsal, serviceOrder } from './draft.ts'
+import { isBlocked, meeting, regularServices, rehearsal, serviceOrder, timesOverlap } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
-import { allowsService, type ServiceAccess } from './serviceAccess.ts'
+import { activeSchedule, allowsService, type ServiceAccess } from './serviceAccess.ts'
 import { organOptions, type Roster, type ServiceRow } from '../types/draft.ts'
 import { configuredCalendar } from './fixedSchedule.ts'
 import { atLimit, eligiblePost, rosterWithProfiles, rulesWithProfiles, setupWarnings, type TeamSetup } from './teamSetup.ts'
 
-export type RotationRules = { som: SoundRule[]; porta: PortaRule[]; porteiros: PorteirosRules }
+export type RotationRules = { som: SoundRule[]; porta: PortaRule[]; porteiros: PorteirosRules; collective?: boolean }
 export type Proposal = { roster: Roster; warnings: string[]; added: number; assigned: number; vacancies: number }
 
 const samePosts=(a:ServiceRow,b:ServiceRow)=>a.slots.length===b.slots.length &&
@@ -23,9 +23,10 @@ export function emptyStandardRows(roster:Roster) {
     templates.some(t=>t.date===row.date && t.service===row.service && t.time===row.time && samePosts(row,t)))
 }
 
-function completeCalendar(roster: Roster, warnings: string[], setup?:TeamSetup) {
+function completeCalendar(roster: Roster, warnings: string[], setup?:TeamSetup, collective=false) {
   const { rows, team, month } = roster
-  if(setup?.schedule) {
+  // Collective reports are additional events, never edits to the usual times.
+  if(setup && (setup.schedule || collective)) {
     const events=configuredCalendar(roster,setup)
     for(const event of events) {
       const known=rows.find(r=>r.id===event.id)
@@ -86,40 +87,61 @@ function completeCalendar(roster: Roster, warnings: string[], setup?:TeamSetup) 
 function fillOrganists(roster: Roster, previous?: Roster, access?: ServiceAccess,setup?:TeamSetup) {
   const warnings: string[] = []
   const last = new Map<string,string>()
-  const remember = (r: Roster) => {
-    for (const row of r.rows.slice().sort(serviceOrder)) {
-      const name = row.slots.find(s => s.name)?.name
-      if (name) last.set(serviceKey(row.service),name)
+  const lastPost = new Map<string,string>()
+  const remember = (row: ServiceRow) => {
+    const service=serviceKey(row.service)
+    for(const slot of row.slots)if(slot.name){
+      last.set(service,slot.name)
+      lastPost.set(JSON.stringify([service,slot.post]),slot.name)
     }
   }
-  if (previous?.team === 'organistas') remember(previous)
+  if (previous?.team === 'organistas') previous.rows.slice().sort(serviceOrder).forEach(remember)
   const people = roster.people
   for (const row of roster.rows) {
     const service = serviceKey(row.service)
     // Um serviço extra pode ter sido informado manualmente, sem regra de calendário.
     const extra = access && !organOptions.includes(service) && service !== rehearsal
     const fill = roster.organServices?.includes(service) || extra || setup?.schedule?.some(r=>r.active && serviceKey(r.service)===service)
-    let index = people.indexOf(last.get(service) || '')
     for (const slot of row.slots) {
       if (slot.name && !allowsService(access,slot.name,service)) {
         warnings.push('Dia ' + row.date.slice(-2) + ' · ' + slot.name + ' sem habilitação para ' + service + '.')
       }
-      if (!fill) continue
-      if (slot.name) { index = people.indexOf(slot.name); last.set(service,slot.name); continue }
-      for (let i=1; i<=people.length; i++) {
-        const pos = (i + index) % people.length
-        const name = people[pos]
-        if(!eligiblePost(setup,name,row,slot.post)||atLimit(setup,name,roster))continue
-        if (!allowsService(access,name,service)) continue
-        if (isBlocked(row,{...slot,name},roster.blocks) || roster.rows.some(r =>
-          r.date === row.date && r.time === row.time && r.slots.some(s => s.name === name))) continue
-        slot.name = name
-        last.set(service,name)
-        index = pos
-        break
-      }
-      if (!slot.name) warnings.push('Dia ' + row.date.slice(-2) + ' · Nenhuma organista disponível nesse horário.')
     }
+    if(!fill)continue
+    const vacancies=row.slots.filter(s=>!s.name)
+    const taken=new Set(roster.rows.filter(r=>timesOverlap(row,r)).flatMap(r=>r.slots.map(s=>s.name)))
+    const available=new Set(people.filter(name=>!taken.has(name)&&allowsService(access,name,service)&&!atLimit(setup,name,roster)))
+    const choices=vacancies.map(slot=>{
+      const start=people.indexOf(lastPost.get(JSON.stringify([service,slot.post]))??last.get(service)??'')+1
+      return [...people.slice(start),...people.slice(0,start)].filter(name=>available.has(name)&&
+        (setup||slot.post==='Organista')&&eligiblePost(setup,name,row,slot.post)&&!isBlocked(row,{...slot,name},roster.blocks))
+    })
+    // Try the next qualified organist in rotation first. Reassign provisional
+    // choices within this service when one person is needed for another post.
+    const owner=new Map<string,number>()
+    function fillPost(index:number,seen:Set<string>):boolean {
+      const free=choices[index].find(name=>!owner.has(name))
+      if(free){owner.set(free,index);return true}
+      for(const name of choices[index]){
+        if(seen.has(name))continue
+        seen.add(name)
+        if(fillPost(owner.get(name)!,seen)){owner.set(name,index);return true}
+      }
+      return false
+    }
+    vacancies.forEach((_,i)=>fillPost(i,new Set()))
+    owner.forEach((index,name)=>{vacancies[index].name=name})
+    if(setup&&row.slots.length>1){
+      const solo=(name:string)=>!!name&&setup.profiles.find(p=>p.name===name)?.solo!==false
+      if(!row.slots.some(slot=>solo(slot.name))){
+        const index=choices.findIndex(names=>names.some(solo))
+        if(index!==-1)vacancies[index].name=choices[index].find(solo)!
+      }
+    }
+    for(const slot of vacancies)if(!slot.name){
+      warnings.push('Dia '+row.date.slice(-2)+' · Nenhuma organista disponível para '+slot.post+' nesse horário.')
+    }
+    remember(row)
   }
   return warnings
 }
@@ -128,17 +150,20 @@ export function propose(input: Roster, previous: Roster | undefined, rules?: Rot
   access?: ServiceAccess,setup?:TeamSetup): Proposal {
   if (access && access.team !== input.team) throw Error('As habilitações de serviço pertencem a outra equipe.')
   if(setup && setup.team!==input.team)throw Error('A configuração pertence a outra equipe.')
+  if(setup)setup=activeSchedule(setup,access)
   if(setup && rules)rules=rulesWithProfiles(rules,setup)
   const roster=structuredClone(setup?rosterWithProfiles(input,setup):input)
-  if (input.team !== 'organistas' && (!rules || input.month <= rules.porteiros.month)) {
-    throw Error('Confira as regras de rodízio. A geração começa no mês seguinte à referência de janeiro de 2027.')
+  if (input.team !== 'organistas' && !rules) throw Error('Confira as regras de rodízio da equipe.')
+  if (rules && input.team !== 'organistas' && (input.team === 'porteiros' || !rules.collective) && input.month <= rules.porteiros.month) {
+    const [year,month]=rules.porteiros.month.split('-')
+    throw Error('Escolha um mês posterior à referência de '+month+'/'+year+'.')
   }
   if (input.team === 'organistas' && (!roster.people.length || (!input.organServices?.length && !setup?.schedule?.some(r=>r.active)))) {
     throw Error('Abra Equipe e informe as organistas e os serviços que elas atendem.')
   }
   const warnings: string[] = []
   if (!previous?.rows.length) warnings.push('Sem escala do mês anterior. Confira a continuidade do rodízio.')
-  if (addCalendar) completeCalendar(roster,warnings,setup)
+  if (addCalendar) completeCalendar(roster,warnings,setup,rules?.collective)
   if (roster.rows.length>512 || roster.rows.some(r=>r.slots.length>64))throw Error('Confira a quantidade de serviços e postos do mês.')
   roster.generated = true
   if (roster.team === 'organistas') warnings.push(...fillOrganists(roster,previous,access,setup))

@@ -19,6 +19,44 @@ export function defaultFixedRules(roster: Roster): FixedRule[] {
   return roster.team === 'organistas' ? rules.filter(r => roster.organServices?.includes(r.service)) : rules
 }
 
+// These are custom posts. The "base-" prefix would enable them for people
+// without a profile, before anyone had confirmed their qualifications.
+const organistPosts = [
+  {id:'organistas-meia-hora',name:'Meia Hora'},
+  {id:'organistas-culto',name:'Culto'},
+]
+
+export function organistPostPlan(roster:Roster,setup:TeamSetup,apply=false,replace=false) {
+  if(roster.team!=='organistas'||setup.team!=='organistas')throw Error('Escolha a equipe de Organistas.')
+  const next=structuredClone(setup)
+  const role=next.roles.find(r=>r.id==='base-organistas')
+  if(!role?.active)throw Error('Confira se o cargo padrão de Organistas está ativo.')
+  const key=(name:string)=>name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+  const added:string[]=[]
+  const slots=organistPosts.map(post=>{
+    const matches=next.roles.flatMap(r=>r.posts.filter(p=>p.id===post.id||key(p.name)===key(post.name)))
+    const current=matches[0]
+    if(current){
+      if(matches.length!==1||key(current.name)!==key(post.name)||!role.posts.includes(current)){
+        throw Error('Confira o posto '+post.name+' em Cargos e postos. Há um conflito de nome ou de cargo.')
+      }
+      if(!current.active)throw Error('Reative o posto '+current.name+' em Cargos e postos antes de continuar.')
+      return {postId:current.id,count:1}
+    }
+    if(role.posts.length>=32)throw Error('O cargo permite até 32 postos. Confira o cadastro antes de continuar.')
+    role.posts.push({...post,active:true})
+    added.push(post.name)
+    return {postId:post.id,count:1}
+  })
+  const rules=next.schedule??defaultFixedRules(roster)
+  const pending=rules.filter(r=>r.active&&serviceKey(r.service)==='Culto'&&
+    !(r.posts.length===2&&slots.every(s=>r.posts.some(p=>p.postId===s.postId&&p.count===1))))
+  const customized=pending.filter(r=>r.posts.length)
+  const changed=apply?pending.filter(r=>!r.posts.length||replace):[]
+  if(changed.length)next.schedule=rules.map(r=>changed.includes(r)?{...r,posts:structuredClone(slots)}:r)
+  return {next,added,changed,pending,customized,role:role.name}
+}
+
 // Count weeks from the start date, including the first selected weekday on or
 // after that date. An exclusion never restarts the cycle or shifts an ordinal.
 export function fixedDates(month: string, rule: FixedRule): string[] {

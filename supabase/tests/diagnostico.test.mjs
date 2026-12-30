@@ -92,7 +92,9 @@ test('Diagnóstico em leitura distingue ambiente novo, parcial, legado e primeir
 const dyad = [
   'voluntarios','funcoes','postos','comum_congregacao','comum_cargo','tipos_servico',
   'dias_servico','eventos','necessidades_evento','escalas','indisponibilidades','trocas',
-  'regras_rodizio','notificacoes','avisos','datas_bloqueadas'
+  'regras_rodizio','notificacoes','avisos','datas_bloqueadas',
+  'dias_fixos','escala_posto','necessidades_cargo_dia_servico','necessidades_dia_servico',
+  'servico_pontual_necessidades','servicos_pontuais','voluntario_posto'
 ]
 
 async function checkBlocked(db, before) {
@@ -101,7 +103,8 @@ async function checkBlocked(db, before) {
   assert.deepEqual(await inspect(db), before)
 }
 
-test('Cada tabela pública do modelo Dyad interrompe a migração mesmo isolada', async t => {
+test('Cada uma das 23 tabelas públicas do Dyad interrompe sozinha a instalação', async t => {
+  assert.equal(new Set(dyad).size,23)
   const db = new PGlite()
   t.after(() => db.close())
   await db.exec(`
@@ -144,7 +147,7 @@ test('Em bases mistas o alerta Dyad prevalece e o bloqueio preserva os acessos',
   await db.exec('reset role')
   assert.equal(mixed.cenario, 'possivel_legado_dyad')
   assert.equal(mixed.tabelas_legado, 7)
-  assert.equal(mixed.tabelas_dyad, 16)
+  assert.equal(mixed.tabelas_dyad, 23)
   assert.deepEqual(mixed.nomes_dyad, [...dyad].sort())
   assert.deepEqual(mixed.sem_rls, dyad.filter(name => name !== 'voluntarios').sort())
   assert.deepEqual(mixed.privilegios_anon, ['escalas','profiles'])
@@ -156,11 +159,86 @@ test('Em bases mistas o alerta Dyad prevalece e o bloqueio preserva os acessos',
   await db.exec('create schema outro')
   await db.exec(dyad.map(name => `alter table public.${name} set schema outro;`).join('\n'))
   await db.exec(migration)
-  await db.exec('alter table outro.avisos set schema public')
+  await db.exec('alter table outro.voluntario_posto set schema public')
   const current = await inspect(db)
   assert.equal(current.cenario, 'possivel_legado_dyad')
   assert.equal(current.tabelas_legado, 7)
   assert.equal(current.tabelas_etapa1, 9)
-  assert.deepEqual(current.nomes_dyad, ['avisos'])
+  assert.deepEqual(current.nomes_dyad, ['voluntario_posto'])
   await checkBlocked(db, current)
+})
+
+test('O diagnóstico reconhece a integração e confere a reversão para as versões anteriores', async t => {
+  const db=new PGlite()
+  t.after(()=>db.close())
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+  `)
+  const base='20261229000100_ccb_etapa1.sql'
+  const exchanges='20261230000100_ccb_trocas.sql'
+  const configs='20261230000200_ccb_integracao.sql'
+  const restore=source('rollback/'+configs)
+  const rpc=source('migrations/'+exchanges).split('create function public.ccb_exchange(')[1]
+  assert.equal(restore.split('create or replace function public.ccb_exchange(')[1].trim(),rpc.trim())
+  await db.exec(migration)
+  const initial=await inspect(db)
+  await db.exec(source('migrations/'+exchanges))
+  const published=await inspect(db)
+  assert.equal(published.cenario,'trocas_detectadas')
+  assert.equal(published.tabelas_trocas,3)
+  assert.equal(published.rpc_trocas,1)
+  assert.equal(published.rpc_integracao,0)
+  await assert.rejects(db.exec(source('rollback/'+base)),/Reverta primeiro/)
+  await db.exec('rollback')
+  await db.exec('alter table ccb_private.published_slots disable row level security')
+  const inconsistent=await inspect(db)
+  assert.equal(inconsistent.cenario,'trocas_parciais_ou_divergentes')
+  assert.deepEqual(inconsistent.privadas_divergentes,['published_slots'])
+  await db.exec('alter table ccb_private.published_slots enable row level security')
+  await db.exec(source('migrations/'+configs))
+  const complete=await inspect(db)
+  assert.equal(complete.cenario,'integracao_detectada')
+  assert.equal(complete.tabelas_integracao,1)
+  assert.equal(complete.rpc_integracao,3)
+  assert.equal(complete.privadas_divergentes,null)
+  assert.equal(complete.rpc_divergentes,null)
+  assert.equal(complete.gatilhos_divergentes,null)
+  assert.equal(complete.privilegios_anon,null)
+  assert.deepEqual(complete.privilegios_autenticado,initial.privilegios_autenticado)
+  await db.exec(`
+    grant execute on function public.ccb_service_catalog(uuid) to anon;
+    grant select on ccb_private.team_configs to authenticated;
+    alter table public.ccb_snapshots disable trigger ccb_validate_snapshot_profiles;
+  `)
+  const partial=await inspect(db)
+  assert.equal(partial.cenario,'integracao_parcial_ou_divergente')
+  assert.deepEqual(partial.rpc_divergentes,['public.ccb_service_catalog(uuid)'])
+  assert.deepEqual(partial.privadas_divergentes,['team_configs'])
+  assert.deepEqual(partial.gatilhos_divergentes,['ccb_snapshots'])
+  await db.exec('create table public.servicos_pontuais(id int) partition by range (id)')
+  const partitioned=await inspect(db)
+  assert.equal(partitioned.cenario,'possivel_legado_dyad')
+  assert.deepEqual(partitioned.nomes_dyad,['servicos_pontuais'])
+  await checkBlocked(db,partitioned)
+  await db.exec(`
+    drop table public.servicos_pontuais;
+    revoke execute on function public.ccb_service_catalog(uuid) from anon;
+    revoke select on ccb_private.team_configs from authenticated;
+    alter table public.ccb_snapshots enable trigger ccb_validate_snapshot_profiles;
+  `)
+  for(const file of [base,exchanges]) {
+    await assert.rejects(db.exec(source('rollback/'+file)),/Reverta primeiro/)
+    await db.exec('rollback')
+    assert.deepEqual(await inspect(db),complete)
+  }
+  await db.exec(restore)
+  assert.deepEqual(await inspect(db),published)
+  await db.exec(source('rollback/'+exchanges))
+  assert.deepEqual(await inspect(db),initial)
+  await db.exec(source('rollback/'+base))
+  assert.equal((await inspect(db)).cenario,'sem_tabelas_ccb')
 })

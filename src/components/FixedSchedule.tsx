@@ -3,8 +3,8 @@ import { CalendarDays, Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Modal } from './Shared'
 import { weekdays } from '@/lib/dyad'
 import { fmt, label } from '@/lib/logic'
-import { configuredCalendar, defaultFixedRules, fixedDates, fixedRule, ruleIssue } from '@/lib/fixedSchedule'
-import { serviceCatalog, serviceTitle, type ServiceAccess } from '@/lib/serviceAccess'
+import { configuredCalendar, defaultFixedRules, fixedDates, fixedRule, organistPostPlan, ruleIssue } from '@/lib/fixedSchedule'
+import { activeSchedule, isServiceInactive, serviceCatalog, serviceTitle, type ServiceAccess } from '@/lib/serviceAccess'
 import { activePosts, postKey, type FixedRule, type TeamSetup } from '@/lib/teamSetup'
 import { RJM, serviceKey } from '@/lib/services'
 import { panelNames, type Roster, type ServiceRow } from '@/types/draft'
@@ -38,11 +38,12 @@ export default function FixedSchedule(props: Props) {
   const [edit,setEdit] = useState<FixedRule>()
   const [receipt,setReceipt] = useState('')
   const [reset,setReset] = useState(false)
+  const [organPosts,setOrganPosts] = useState(false)
   const [error,setError] = useState('')
   const enter = (r:FixedRule) => {setEdit(r);setReceipt('')}
   let rows:ServiceRow[] = []
   let issue=''
-  try {rows=configuredCalendar(roster,setup)} catch(e) {issue=(e as Error).message}
+  try {rows=configuredCalendar(roster,activeSchedule(setup,props.access))} catch(e) {issue=(e as Error).message}
   const title=label(roster.month+'-01')
   return <section className="stack" aria-label="Dias fixos e recorrências">
     <div className="split">
@@ -51,6 +52,8 @@ export default function FixedSchedule(props: Props) {
         onClick={()=>enter(fixedRule(crypto.randomUUID(),'Culto',0,'19:30'))}><Plus aria-hidden/>Nova regra</button>
     </div>
     <p className="muted">As regras de {panelNames[roster.team]} valem nos próximos calendários. As escalas salvas são mantidas.</p>
+    {roster.team==='organistas'&&<button type="button" className="secondary" disabled={busy}
+      onClick={()=>{setOrganPosts(true);setReceipt('')}}>Configurar Meia Hora e Culto</button>}
     {receipt&&<p className="receipt" role="status">{receipt}</p>}
     {issue?<p className="notice" role="alert">{issue}</p>:<details className="rounded-xl bg-[#eef4f7] px-3 py-1">
       <summary className="font-semibold text-primary">Prévia de {title} · {rows.length}</summary>
@@ -62,7 +65,8 @@ export default function FixedSchedule(props: Props) {
         <span className="min-w-0 flex-1">
           <strong>{serviceTitle(r.service)} · {r.time}</strong>
           <span className="muted block">{describe(r)}</span>
-          {!r.active?<span className="badge">Inativa</span>:
+          {isServiceInactive(props.access,r.service)?<span className="badge">Tipo arquivado · regra suspensa</span>:
+          !r.active?<span className="badge">Inativa</span>:
           <span className="muted block">{fixedDates(roster.month,r).map(d=>fmt(d).slice(0,5)).join(' · ')||'Sem ocorrência neste mês'}</span>}
         </span>
         <Pencil size={17} aria-hidden className="shrink-0"/><span className="sr-only">Editar regra</span>
@@ -80,7 +84,68 @@ export default function FixedSchedule(props: Props) {
       <button type="button" className="secondary" disabled={busy} onClick={()=>setReset(false)}>Cancelar</button>
     </Modal>}
     {edit&&<FixedEditor {...props} initial={edit} rules={rules} close={msg=>{setEdit(undefined);setReceipt(msg)}}/>}
+    {organPosts&&<OrganistPostEditor {...props} close={msg=>{setOrganPosts(false);setReceipt(msg)}}/>}
   </section>
+}
+
+function OrganistPostEditor({roster,setup,access,busy,save,close}:Props & {close:(message:string)=>void}) {
+  const [apply,setApply]=useState(false)
+  const [replace,setReplace]=useState(false)
+  const [error,setError]=useState('')
+  const sending=useRef(false)
+  const cancel=()=>{if(!busy&&!sending.current)close('')}
+  let plan:ReturnType<typeof organistPostPlan>
+  try {plan=organistPostPlan(roster,setup,apply,replace)}
+  catch(e){return <Modal title="Meia Hora e Culto" onClose={cancel}>
+    <p role="alert">{(e as Error).message}</p>
+    <button type="button" className="secondary" onClick={cancel}>Voltar</button>
+  </Modal>}
+  const {next,added,changed,pending,customized,role}=plan
+  const posts=setup.roles.flatMap(r=>r.posts)
+  const dates=[...new Set(changed.flatMap(r=>fixedDates(roster.month,r).map(date=>fmt(date).slice(0,5)+' · '+r.time)))].sort()
+  async function confirm(){
+    if(busy||sending.current||(!added.length&&!changed.length))return
+    sending.current=true
+    try {
+      if(changed.length)configuredCalendar(roster,activeSchedule(next,access))
+      await save(next)
+      close('Postos salvos. Confira as habilitações na ficha de cada organista.')
+    } catch(e){setError((e as Error).message)}
+    finally {sending.current=false}
+  }
+  return <Modal title="Meia Hora e Culto" onClose={cancel}>
+    <p>Os dois postos ficam no cargo <strong>{role}</strong>. Cada organista precisa ter os postos que atende marcados na ficha.</p>
+    <p className="muted">Nenhuma ficha, habilitação ou escala salva será alterada.</p>
+    {!pending.length&&<p className="muted">{(setup.schedule??defaultFixedRules(roster)).some(r=>r.active&&serviceKey(r.service)==='Culto')?
+      'Os cultos oficiais recorrentes ativos já usam os dois postos.':'Para usar os postos na escala, crie ou ative uma regra de Culto oficial.'}</p>}
+    {!!pending.length&&<label className="line">
+      <input type="checkbox" disabled={busy} checked={apply} onChange={e=>{setApply(e.target.checked);setReplace(false);setError('')}}/>
+      Usar uma organista para Meia Hora e outra para Culto nos cultos oficiais recorrentes ativos
+    </label>}
+    {apply&&!!customized.length&&<details open>
+      <summary className="font-semibold text-primary">Regras com postos personalizados ({customized.length})</summary>
+      <ul>{customized.map(r=><li key={r.id} className="py-2">{describe(r)} · {r.time}
+        <span className="muted block">{r.posts.map(p=>p.count+' × '+(posts.find(s=>s.id===p.postId)?.name??'Posto inativo')).join(' · ')}</span>
+      </li>)}</ul>
+      <label className="line"><input type="checkbox" disabled={busy} checked={replace} onChange={e=>{setReplace(e.target.checked);setError('')}}/>
+        Substituir também os postos dessas regras por Meia Hora e Culto
+      </label>
+    </details>}
+    <div className="rounded-xl bg-[#eef4f7] p-3" role="status">
+      <strong>Prévia das alterações</strong>
+      <p>{added.length?'Adicionar ao cargo · '+added.join(' e '):'Os dois postos já estão cadastrados.'}</p>
+      {changed.length?<><p>Regras de culto a atualizar · {changed.length}</p>
+        <details><summary>{label(roster.month+'-01')} · {dates.length?dates.length+' horário'+(dates.length===1?'':'s'):'Sem ocorrências no mês'}</summary>
+          <ul className="grid grid-cols-2 gap-1 py-2">{dates.map(date=><li key={date}>{date}</li>)}</ul>
+        </details></>:
+        <p>Os dias fixos serão mantidos como estão.</p>}
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    <button type="button" className="action" disabled={busy||(!added.length&&!changed.length)} onClick={confirm}>
+      <Check aria-hidden/>{busy?'Salvando…':'Confirmar alterações'}
+    </button>
+    <button type="button" className="secondary" disabled={busy} onClick={cancel}>Cancelar</button>
+  </Modal>
 }
 
 function FixedEditor({roster,setup,access,save,busy,initial,rules,close}:Props & {
@@ -94,6 +159,7 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close}:Props &
   const exists=rules.some(r=>r.id===rule.id)
   const posts=activePosts(setup)
   const change=(patch:Partial<FixedRule>)=>{setError('');setRule({...rule,...patch})}
+  const archived=isServiceInactive(access,rule.service)
   const dates=fixedDates(roster.month,rule)
   const issue=ruleIssue(rule,setup)
   const missing=rule.posts.filter(p=>!posts.some(v=>v.id===p.postId))
@@ -122,7 +188,7 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close}:Props &
     const next={...setup,schedule}
     sending.current=true
     try {
-      if (!remove&&rule.active) configuredCalendar(roster,next)
+      if (!remove&&rule.active) configuredCalendar(roster,activeSchedule(next,access))
       await save(next)
       close(remove?'Regra removida.':'Dias fixos salvos para a equipe.')
     } catch (e) {setError((e as Error).message)}
@@ -134,6 +200,7 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close}:Props &
         {remove?<p>A regra de {serviceTitle(rule.service)} às {rule.time} será removida. As escalas salvas serão mantidas.</p>:<>
           <label className="field">Serviço
             <select value={rule.service} onChange={e=>change({service:e.target.value})}>
+              {archived&&<option value={rule.service} disabled>{rule.service} · Arquivado</option>}
               {serviceCatalog(access).map(s=><option key={s} value={s}>{serviceTitle(s)}</option>)}
             </select>
           </label>
@@ -156,7 +223,7 @@ function FixedEditor({roster,setup,access,save,busy,initial,rules,close}:Props &
           <label className="line"><input type="checkbox" checked={rule.active} onChange={e=>change({active:e.target.checked})}/>Regra ativa</label>
           <div className="rounded-xl bg-[#eef4f7] p-3" role="status">
             <strong>{label(roster.month+'-01')}</strong>
-            <p>{!rule.active?'Regra inativa':rule.interval>1&&!rule.start?'Informe a data inicial.':
+            <p>{archived?'Regra suspensa. Reative o tipo ou escolha outro serviço.':!rule.active?'Regra inativa':rule.interval>1&&!rule.start?'Informe a data inicial.':
               dates.map(d=>fmt(d).slice(0,5)).join(' · ')||'Sem ocorrência neste mês.'}</p>
           </div>
           <details open={rule.interval>1||!!initial.start||!!initial.end||initial.excluded.length>0}>

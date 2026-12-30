@@ -3,6 +3,10 @@ import { useState } from 'react'
 import { FileUp, ShieldAlert, TriangleAlert } from 'lucide-react'
 import { Empty, Modal } from '@/components/Shared'
 import { type conflicts, fmt, label, nameOf, stamp } from '@/lib/logic'
+import { loadWire } from '@/lib/teamRpc'
+import { activePosts } from '@/lib/teamSetup'
+import { decodeConfig,teamLinks } from '@/lib/collective'
+import { activeCustom } from '@/lib/serviceAccess'
 import { parseReference } from '@/lib/reference'
 import { teamNames, type Report, type ScreenProps, type Snapshot } from '@/types/model'
 
@@ -34,7 +38,11 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
       if (!file.name.toLowerCase().endsWith('.json') || file.size > 1024 * 1024) {
         throw new Error('Escolha um arquivo JSON de até 1 MiB. A planilha do Excel fica no computador.')
       }
-      const result = parseReference(await file.text(), team, month, data.people, data.memberships)
+      const wire=await loadWire(me,team)
+      const cfg=decodeConfig(wire,team,teamLinks(data,me.org_id,team))
+      const result = parseReference(await file.text(), team, month, data.people, data.memberships,{
+        services:activeCustom(cfg.access),posts:activePosts(cfg.setup).map(p=>p.name)
+      })
       setPreview({
         ...result, team, month, id: snapshot?.id ?? crypto.randomUUID(),
         org_id: me.org_id, updated_at: snapshot?.updated_at ?? '',

@@ -1,6 +1,6 @@
 # CCB Escalas
 
-Aplicativo da CCB Jardim Presidente para que cada integrante informe as próprias indisponibilidades e combine trocas após a publicação da escala. A primeira etapa atende **Som**, **Irmãs da Porta** e **Porteiros**. Cada equipe tem seus próprios vínculos, respostas e calendário. As datas e os horários seguem Goiânia (`America/Sao_Paulo`).
+Aplicativo da CCB Jardim Presidente para que cada integrante informe as próprias indisponibilidades e combine trocas após a publicação da escala. A primeira etapa atende **Som**, **Irmãs da Porta**, **Porteiros** e **Organistas**. Cada equipe tem seus próprios vínculos, respostas e calendário. As datas e os horários seguem Goiânia (`America/Sao_Paulo`).
 
 A escala oficial continua no Excel e a divulgação pelo WhatsApp segue manual. No piloto, publicar no aplicativo cria uma versão separada para a equipe. As trocas aceitas alteram essa versão, sem gravar no Excel ou enviar mensagens. A conciliação com a escala oficial precisa estar definida antes do uso real.
 
@@ -26,14 +26,14 @@ Para conectar uma instalação de testes, siga a [conferência antes da homologa
 O projeto tem três compilações com finalidades distintas.
 
 - `pnpm build` gera a interface das equipes com a configuração do Supabase. Não contém o banco fictício ou o painel privado.
-- `pnpm build:teste` e `pnpm preview:teste` geram e exibem uma simulação isolada em `dist-mobile`. As três equipes têm exemplos parciais publicados e uma conta recebe uma proposta de troca. Os dados são descartados ao recarregar. Não use cadastros reais nessa simulação.
+- `pnpm build:teste` e `pnpm preview:teste` geram e exibem uma simulação isolada em `dist-mobile`. As três equipes iniciais têm exemplos parciais publicados e uma conta recebe uma proposta de troca. Organistas começa com um vínculo fictício para testar a configuração. Os dados são descartados ao recarregar. Não use cadastros reais nessa simulação.
 - `pnpm build:painel` gera o cliente de gestão individual em `dist-private`. Ele requer o adaptador privado de `tools/private`. A edição não altera o Excel nem envia mensagens ou convites. Os dois modos de teste e gestão recusam configuração do Supabase.
 
 O painel exige hospedagem restrita a uma única conta do proprietário no Sites, com autenticação do serviço gerenciada pela plataforma e armazenamento de arquivos R2 no vínculo `BUCKET`. A leitura depende dessa proteção em todas as rotas. Nunca publique esse adaptador em domínio aberto ou ambiente multiusuário. Mantenha credenciais, arquivos de carga e dados reais fora do Git, dos artefatos compilados e dos logs.
 
 O projeto privado executa o build do painel e depois `node tools/private/build.mjs` em seu checkout com o manifesto do Sites. A referência inicial de janeiro de 2027 e os PNGs são arquivos privados e separados do código. A atualização do software deve preservar esses arquivos. Os rascunhos ficam em documentos por equipe e mês. A gravação usa a versão anterior para detectar mudanças concorrentes. Em caso de divergência, reabra e confira a versão antes de aplicar a mudança.
 
-No painel, escolha uma equipe e o mês. Toque no serviço para editar os postos ou use **Culto extra**. Registre as ausências em **Indisponibilidade**. Um mês vazio pode começar com os dias regulares e os postos em branco. Confira a agenda, as vagas e as regras próprias de cada equipe. O preenchimento dos nomes é manual. O painel avisa sobre vagas, nomes repetidos e possíveis conflitos, sem certificar as regras de rodízio.
+No painel, escolha uma equipe e o mês. Toque no serviço para editar os postos ou use **Culto extra**. Registre as ausências em **Indisponibilidade**. Um mês vazio pode começar com os dias regulares e os postos em branco. Confira a agenda, as vagas e as regras próprias de cada equipe. Use a prévia automática ou edite os nomes à mão. O painel avisa sobre vagas, nomes repetidos e possíveis conflitos, sem certificar as regras de rodízio.
 
 A Reunião de Jovens e Menores (R.J.M.) ocorre aos domingos às 10h em Goiânia. O calendário separa a reunião do culto das 19h30. Ao abrir a base de janeiro ou um rascunho antigo, o painel separa os postos de R.J.M. e padroniza os nomes dos serviços. Nos Porteiros, a dupla mensal é uma referência e não acrescenta designações individuais. A leitura não grava alterações.
 
@@ -49,6 +49,16 @@ Selecione uma equipe e um mês a partir de fevereiro de 2027. **Gerar escala aut
 No Som, o gerador pode sugerir provisoriamente quem consta no rodízio e ainda não tem dias confirmados. Só considera o posto Oficial em culto comum das 19h30 nos dias da semana em que a pessoa atendeu esse mesmo serviço na competência imediatamente anterior. A tela identifica as sugestões pendentes. Use **Confirmar dias** após receber a disponibilidade. Essa confirmação é do mês aberto e não autoriza R.J.M., extras ou ensaio. Os bloqueios continuam valendo. Se uma escolha existente não coincidir com os dias confirmados, confira o aviso antes de compartilhar.
 
 A prévia em PNG agrupa a R.J.M. das 10h na linha do culto do mesmo dia, mantém os demais horários e mostra a dupla dos Porteiros com as datas atendidas. O asterisco indica uma participação que ainda precisa de confirmação no Som. Use **Ampliar para conferir** para ler os detalhes. A imagem original do Excel continua disponível em janeiro por um botão separado. Nos aparelhos com compartilhamento de arquivos, o botão abre o seletor do sistema. Nos demais, baixe a imagem e anexe-a manualmente. A imagem não contém indisponibilidades.
+
+## Configurar e montar
+
+Em **Configurar equipe**, cadastre cargos e postos. Em **Integrantes e disponibilidade**, confira ingresso, vigência, dias e turnos, limites, necessidade de acompanhante e postos permitidos. A habilitação em **Tipos de serviço** é independente do cargo. Arquive tipos em uso para manter as referências anteriores. **Dias fixos e recorrências** permite ajustar a agenda e a quantidade por posto. As regras de uma equipe não são copiadas para outra.
+
+- No painel privado, **Recuperar do Dyad** permite consultar sugestões de serviços sem salvar. Cada inclusão requer seleção explícita. Para uma fonte própria de estrutura, veja [como conferir o catálogo offline](docs/recuperacao-dyad.md).
+- Em **Organistas**, escolha os serviços e a ordem. O atalho **Configurar Meia Hora e Culto** pode apenas criar os postos ou aplicar uma vaga de cada nos cultos oficiais recorrentes selecionados. Confira a prévia e depois as habilitações. Não há quantidade obrigatória ou ordem histórica pré-carregada.
+- Em **Porteiros**, revise a competência inicial e os ciclos por dia antes de aplicar **Ciclos e duplas**. No painel, a reserva não consome o limite por si só. No coletivo, cada cobertura convertida em designação individual pode entrar na contagem do mês.
+
+Na versão coletiva de testes, selecione a conta de gestão e abra **Montar escala**. Crie os vínculos em **Cadastros** e salve as fichas da equipe antes de gerar. Confira os avisos de extras, horários e vagas. Salvar uma referência para revisão e publicar em **Escala e trocas** são ações distintas. A publicação e o aceite de trocas reavaliam disponibilidade e habilitações. A configuração usa os identificadores dos vínculos. A implantação coletiva requer as [migrações e verificações em ambiente isolado](supabase/README.md). O painel privado funciona separadamente e não usa o banco antigo.
 
 ## Fluxos para conferir
 

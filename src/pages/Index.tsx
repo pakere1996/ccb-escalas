@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { House, CalendarDays,ArrowLeftRight,CalendarPlus2,ChartNoAxesCombined,ContactRound,History,Building2,LogOut,Users,Menu,X } from 'lucide-react'
+import {useQuery} from '@tanstack/react-query'
+import { requestConfig } from '@/lib/teamRpc'
 import { Link,NavLink,useNavigate,useLocation } from 'react-router-dom'
 import { Content } from '@radix-ui/react-dialog'
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -58,11 +60,12 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
     {to:'/painel',title:'Visão da equipe',icon:ChartNoAxesCombined,show:!!managed.length},
     {to:'/extras',title:'Serviços extras',icon:CalendarPlus2,show:extras},
     {to:'/cadastros',title:'Cadastros',icon:Users,show:me.admin},
+    {to:'/montar',title:'Montar escala',icon:CalendarDays,show:me.admin},
     {to:'/comum',title:'Comum e serviços',icon:Building2,show:me.admin},
     {to:'/historico',title:'Histórico',icon:History,show:me.admin},
     {to:'/perfil',title:'Meu perfil',icon:ContactRound,show:true}
   ].filter(p=>p.show)
-  const group=pathname==='/'||pathname==='/painel'||pathname==='/escala'
+  const group=pathname==='/'||pathname==='/painel'||pathname==='/montar'||pathname==='/escala'
   function openExchange(target: Team, period: string, slotId?:string) {
     if (!mine.includes(target)) return
     setExchange({team:target,month:period,slotId})
@@ -76,7 +79,9 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
     if(pathname==='/escala') setExchange({team,month:value})
     else setMonth(value)
   }
-  const props={data,me,org,month,team,busy,save}
+  const catalog=useQuery({queryKey:['service-catalog',me.id,me.org_id],gcTime:0,retry:false,
+    queryFn:async()=>await requestConfig(me,team,'catalog') as Partial<Record<Team,string[]>>})
+  const props={data,me,org,month,team,busy,save,catalog:catalog.data}
   const pending=data.reports.filter(r=>r.person_id===me.id&&(r.status==='pending'||r.status==='adjust')).length
   const controls=<div className="line toolbar">
     {group && options.length>1 && <select aria-label="Equipe" value={team} disabled={busy}
@@ -136,6 +141,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
         {pathname!=='/'&&controls}
       </div>
       <ConnectionNotice/>
+      {catalog.isError&&<p className="notice">Catálogo adicional indisponível. Recarregue antes de informar um serviço personalizado.</p>}
       {children({props,mine,managed,extras,home,pathname,openExchange,slotId:schedule?.slotId,controls,onMonthChange:setMonth})}
       <footer>Horário de Goiânia · CCB Escalas</footer>
     </main>

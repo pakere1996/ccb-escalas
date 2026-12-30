@@ -8,7 +8,9 @@ begin
     select from pg_catalog.pg_tables where schemaname='public' and tablename in (
       'voluntarios','funcoes','postos','comum_congregacao','comum_cargo','tipos_servico',
       'dias_servico','eventos','necessidades_evento','escalas','indisponibilidades','trocas',
-      'regras_rodizio','notificacoes','avisos','datas_bloqueadas'
+      'regras_rodizio','notificacoes','avisos','datas_bloqueadas',
+      'dias_fixos','escala_posto','necessidades_cargo_dia_servico','necessidades_dia_servico',
+      'servico_pontual_necessidades','servicos_pontuais','voluntario_posto'
     )
   ) then
     raise exception 'Possível legado Dyad em public. Interromper a migração e revisar em homologação.';

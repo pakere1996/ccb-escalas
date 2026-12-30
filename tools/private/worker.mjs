@@ -36,8 +36,10 @@ const reservedServices = new Set([
 ].map(serviceToken))
 
 function serviceSettings(data, team) {
-  if (!fields(data, ['team', 'custom', 'members']) || data.team !== team
+  if (!fields(data, ['team', 'custom', 'members', ...(data?.inactive!==undefined?['inactive']:[])]) || data.team !== team
     || !list(data.custom, 48, s => label(s, 80) && !s.includes('+'))) return false
+  if (data.inactive!==undefined && (!list(data.inactive,48,s=>data.custom.includes(s)) ||
+    new Set(data.inactive).size!==data.inactive.length)) return false
   const tokens = data.custom.map(serviceToken)
   if (new Set(tokens).size !== tokens.length || tokens.some(t => !t || reservedServices.has(t)
     || /^ensaio(local)?e?culto(oficial)?$/.test(t))) return false
@@ -66,19 +68,36 @@ function teamSetup(data, team) {
   const post = item => fields(item, ['id', 'name', 'active']) && named(item)
   const role = item => fields(item, ['id', 'name', 'active', 'posts']) && named(item) && list(item.posts, 32, post)
 
-  if (!fields(data, ['team', 'roles', 'profiles', 'schedule']) || data.team !== team
+  if (!fields(data, ['team', 'roles', 'profiles', 'schedule', ...(data?.gate!==undefined?['gate']:[])]) || data.team !== team
       || !list(data.roles, 32, role) || !unique(data.roles.map(r => r.id)) || !uniqueNames(data.roles)) return false
   // A post identifier must resolve unambiguously across all roles of this team.
   const posts = data.roles.flatMap(r => r.posts)
   const postIds = new Set(posts.map(p => p.id))
   if (postIds.size !== posts.length || !uniqueNames(posts)) return false
 
-  const profile = p => fields(p, ['name', 'active', 'posts', 'week', 'solo', 'limit', 'start', 'end', 'skipFirst', 'skipLast'])
+  if (data.gate!==undefined) {
+    const g=data.gate
+    const name=s=>label(s,160)
+    if (team!=='porteiros'||!fields(g,['month','cycles','pairs','lastPair','pairForMeeting'])
+      || !date(g.month+'-01') || typeof g.pairForMeeting!=='boolean' || !fields(g.cycles,['0','1','4'])
+      || !list(g.pairs,128,p=>list(p,2,name)&&p.length===2&&unique(p)) || !integer(g.lastPair,1,g.pairs.length)) return false
+    for (const d of [0,1,4]) {
+      const c=g.cycles[d]
+      if(!fields(c,d===1?['order','last']:['order','last','fixed']) || !list(c.order,128,name) ||
+         c.order.length<4 || c.order.includes(g.cycles[0].fixed) || !unique(c.order) || !integer(c.last,1,c.order.length) ||
+         (d!==1 && (!name(c.fixed) || c.order.includes(c.fixed))))return false
+    }
+  }
+  const profile = p => fields(p, ['name', 'active', 'posts', 'week', 'solo', 'limit', 'start', 'end', 'skipFirst', 'skipLast',
+    ...['id','mainRole','joined'].filter(k=>p?.[k]!==undefined)])
+    && (p.id===undefined || id(p.id))
+    && (p.mainRole===undefined || p.mainRole==='' || data.roles.some(r=>r.id===p.mainRole))
+    && (p.joined===undefined || p.joined==='' || (date(p.joined) && (!p.end || p.joined<=p.end)))
     && label(p.name, 160) && ['active', 'solo', 'skipFirst', 'skipLast'].every(k => typeof p[k] === 'boolean')
     && list(p.posts, postIds.size, value => postIds.has(value)) && unique(p.posts)
     && list(p.week, 7, shifts => list(shifts, 3, n => integer(n, 0, 2)) && unique(shifts)) && p.week.length === 7
     && integer(p.limit, 0, 62) && period(p)
-  if (!list(data.profiles, 512, profile) || !uniqueNames(data.profiles)) return false
+  if (!list(data.profiles, 512, profile) || !uniqueNames(data.profiles) || !unique(data.profiles.flatMap(p=>p.id?[p.id]:[]))) return false
 
   // null inherits the team calendar. [] deliberately turns off all fixed dates.
   if (data.schedule === null) return true

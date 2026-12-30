@@ -1,4 +1,5 @@
-export type Team = 'som' | 'porta' | 'porteiros'
+export const originalTeams = ['som','porta','porteiros'] as const
+export type Team = typeof originalTeams[number] | 'organistas'
 export type Grade = 'ministerio' | 'administracao'
 export type Shift = 'all' | 'morning' | 'afternoon' | 'night'
 type Entry = { id: string; org_id: string }
@@ -40,9 +41,9 @@ export type Command = {
 }[Exclude<keyof Tables, 'audit'>]
 export type Save = (action: Command, message?: string) => Promise<boolean>
 export type ScreenProps = Workspace & {
-  team: Team; month: string; save: Save; busy: boolean
+  team: Team; month: string; save: Save; busy: boolean; catalog?:Partial<Record<Team,string[]>>
 }
-export const teamNames: Record<Team,string> = { som:'Som', porta:'Irmãs da Porta', porteiros:'Porteiros' }
+export const teamNames: Record<Team,string> = { som:'Som', porta:'Irmãs da Porta', porteiros:'Porteiros', organistas:'Organistas' }
 export const teams = Object.keys(teamNames) as Team[]
 export const grades: Record<Grade,string> = { ministerio:'Ministério', administracao:'Administração' }
 export const shifts: Record<Shift,string> = { all:'Dia inteiro', morning:'Manhã', afternoon:'Tarde', night:'Noite' }

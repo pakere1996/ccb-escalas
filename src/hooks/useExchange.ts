@@ -5,7 +5,7 @@ import { ConnectionContext } from './useSupabase'
 import { demo, supabase } from '@/lib/supabase'
 import type { ScreenProps } from '@/types/model'
 
-const teamSchema = z.enum(['som','porta','porteiros'])
+const teamSchema = z.enum(['som','porta','porteiros','organistas'])
 const shiftSchema = z.enum(['morning','afternoon','night','all'])
 const agendaSchema = z.object({
   revision: z.string().nullable(), version: z.string().nullable(), published_at: z.string().nullable(),

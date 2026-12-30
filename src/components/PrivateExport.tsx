@@ -8,7 +8,7 @@ import { label } from '@/lib/logic'
 import { draftPng } from '@/lib/draftPng'
 import type { Roster } from '@/types/draft'
 
-export default function PrivateExport({roster,original,close,portaRules,soundRules}:{soundRules?:SoundRule[];portaRules?:PortaRule[];roster:Roster;original:boolean;close:()=>void}) {
+export default function PrivateExport({roster,original,close,portaRules,soundRules,checkPair}:{soundRules?:SoundRule[];portaRules?:PortaRule[];roster:Roster;original:boolean;close:()=>void;checkPair?:boolean}) {
   const [image,setImage]=useState<{file:File;url:string}>()
   const [message,setMessage]=useState('')
   const [failed,fail]=useState(false)
@@ -43,6 +43,7 @@ export default function PrivateExport({roster,original,close,portaRules,soundRul
   return <Modal title={original?'Original do Excel':'Prévia da escala'} onClose={close}>
     {original&&<strong>{title}</strong>}
     {original && roster.team==='porteiros'&&<p className="notice">Esta imagem inclui a correção de pátio do Excel, posterior à divulgação no grupo.</p>}
+    {!original && checkPair && <p className="notice" role="alert">Confira os avisos da dupla mensal na escala antes de compartilhar. Esses avisos são privados e ficam fora do PNG.</p>}
 
     {failed ? <p role="alert">Não foi possível gerar a imagem. Confira a conexão e os serviços.</p> :
       !image ? <p role="status">Preparando imagem…</p> : <>

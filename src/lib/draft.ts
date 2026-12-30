@@ -113,10 +113,23 @@ export function usesMonthlyPair(team: Team, row: ServiceRow) {
   return team === 'porteiros' && row.service === RJM && !row.slots.length
 }
 
+// The pair covers these dates without adding assignments to the monthly count.
+// Use temporary slots only for checking restrictions and conflicts.
+export function slotsForChecks(roster: Roster, row: ServiceRow): Slot[] {
+  if (!usesMonthlyPair(roster.team,row)) return row.slots
+  const names = roster.reserve.trim().split(/\s+e\s+/i)
+  return names.length === 2 ? names.map(name => ({post:'Pátio',name})) : []
+}
+
+export function timesOverlap(a: ServiceRow, b: ServiceRow) {
+  return a.date === b.date && (!a.time || !b.time ||
+    a.time.split('/').some(t => b.time.split('/').some(u => u.trim() === t.trim())))
+}
+
 export function draftWarnings(roster: Roster, row: ServiceRow) {
   const issues = new Set<string>()
   const names = new Set<string>()
-  for (const slot of row.slots) {
+  for (const slot of slotsForChecks(roster,row)) {
     if (!slot.name) { issues.add('Vaga em aberto'); continue }
     if (isBlocked(row, slot, roster.blocks)) issues.add('Conferir indisponibilidade de ' + slot.name)
     if (names.has(slot.name)) issues.add(slot.name + ' aparece em dois postos')
@@ -128,6 +141,15 @@ export function draftWarnings(roster: Roster, row: ServiceRow) {
   const service = serviceKey(row.service)
   const sameDate = roster.rows.filter(r => r.id !== row.id && r.date === row.date)
   if (sameDate.some(r => serviceKey(r.service) === service && r.time === row.time)) issues.add('Possível serviço duplicado')
+  if (roster.team === 'porteiros') {
+    for (const other of sameDate) {
+      if (!usesMonthlyPair(roster.team,row) && !usesMonthlyPair(roster.team,other)) continue
+      if (!timesOverlap(row,other)) continue
+      for (const slot of slotsForChecks(roster,other)) {
+        if (names.has(slot.name)) issues.add('Conflito de horário da dupla mensal · ' + slot.name)
+      }
+    }
+  }
   if (roster.team === 'som' && sameDate.some(r =>
     (r.service === RJM) !== (service === RJM) && r.slots.some(s => names.has(s.name)) &&
     (service === RJM ? r : row).time.split('/').some(t => Number(t.trim().split(':')[0]) >= 18)

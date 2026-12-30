@@ -12,7 +12,7 @@ type Props = ScreenProps & {
   onSaved: (row: Report, title: string) => void
 }
 
-export default function EventDetail({data,me,org,month,initial,close,save,busy,onSaved}:Props){
+export default function EventDetail({data,me,org,month,initial,close,save,busy,onSaved,catalog}:Props){
   const submitting = useRef(false)
   const origins=data.grades.filter(g=>g.org_id===me.org_id&&g.person_id===me.id&&g.active)
   const [draft,setDraft]=useState<Report>(()=>initial??{
@@ -64,7 +64,7 @@ export default function EventDetail({data,me,org,month,initial,close,save,busy,o
         const service=e.target.value
         patch({service,time:!draft.time&&service===RJM?RJM_TIME:draft.time})
       }}>
-        {services.map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+        {Array.from(new Set([...services,...Object.values(catalog??{}).flat(),draft.service])).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
       {draft.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
       <label className="field">Local<input value={draft.location} maxLength={160} onChange={e=>patch({location:e.target.value})}/></label>
       <fieldset className="stack">

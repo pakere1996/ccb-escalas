@@ -4,7 +4,7 @@ import { Modal } from '@/components/Shared'
 import { daysOf, isDate } from '@/lib/calendar'
 import { isBlocked, newService, sundayMeeting } from '@/lib/draft'
 import { soundRjmWarning } from '@/lib/autoSom'
-import { allowsService, serviceTitle, serviceWarning, type ServiceAccess } from '@/lib/serviceAccess'
+import { activeCustom, allowsService, isServiceInactive, serviceTitle, serviceWarning, type ServiceAccess } from '@/lib/serviceAccess'
 import { isSunday, RJM, RJM_DESCRIPTION, RJM_TIME, serviceKey, serviceLabel } from '@/lib/services'
 import { fmt, label } from '@/lib/logic'
 import { posts } from '@/lib/reference'
@@ -30,9 +30,11 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, setup
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
   const sending = useRef(false)
-  const types = [...services.filter(s=>s!=='Outro'), ...(access?.custom ?? []), 'Outro']
-  const [custom, setCustom] = useState(!types.some(s=>serviceKey(s)===serviceKey(initial.service)) || initial.service === 'Outro')
+  const types = [...services.filter(s=>s!=='Outro'), ...(access ? activeCustom(access) : []), 'Outro']
+  const [custom, setCustom] = useState(!isServiceInactive(access,initial.service) &&
+    (!types.some(s=>serviceKey(s)===serviceKey(initial.service)) || initial.service === 'Outro'))
   const service = serviceKey(row.service)
+  const archived = isServiceInactive(access,service)
   const meeting = service === RJM
   const available = (meeting && soundRjm ? soundRjm : roster.people).filter(name=>allowsService(access,name,service))
   const eligibilityIssue = soundRjmWarning(row,soundRjm) || serviceWarning(row,access) || setupWarnings(setup,roster,row)[0]
@@ -57,6 +59,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, setup
   const time = row.time.trim().split(/\s*\/\s*/).map(t => t.replace(/^(\d):/, '0$1:')).join(' / ')
   const invalid = !isDate(row.date) || !days.includes(row.date) ? 'Escolha uma data de ' + label(days[0]) + '.'
     : !row.service.trim() ? 'Informe o serviço.'
+    : archived ? 'Tipo arquivado. Escolha outro serviço ou reative o tipo em Configurar equipe.'
     : eligibilityIssue ? eligibilityIssue + ' Escolha outro nome ou deixe a vaga em aberto.'
     : time && !time.split(' / ').every(t => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))
       ? 'Use o formato 19:30 ou 17:00 / 19:30. Se o horário ainda não estiver definido, deixe em branco.' : ''
@@ -102,6 +105,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, setup
             setCustom(value === 'Outro')
             changeService(value === 'Outro' ? '' : value)
           }}>
+            {archived && !custom && <option value={service} disabled>{initial.service} · Arquivado</option>}
             {types.map(s => <option key={s} value={serviceKey(s)}>{serviceTitle(s)}</option>)}
           </select>
         </label>
@@ -110,7 +114,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, setup
             onChange={e => changeService(e.target.value)} onBlur={() => patch({ service })}/>
         </label>}
         {meeting && <p className="muted text-sm">{RJM_DESCRIPTION}</p>}
-        {access && service && !available.length && <p className="notice" role="status">
+        {access && service && !archived && !available.length && <p className="notice" role="status">
           {types.some(s=>serviceKey(s)===service) ? 'Nenhum integrante habilitado. Confira a seleção em Equipe → Por serviço.'
             : 'Para escolher integrantes, cadastre este serviço em Equipe → Novo tipo.'}
         </p>}

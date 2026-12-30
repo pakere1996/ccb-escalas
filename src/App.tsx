@@ -13,6 +13,7 @@ import NotFound from '@/pages/NotFound'
 
 const Router = mobileDemo ? HashRouter : BrowserRouter
 const MySchedule = lazy(() => import('@/pages/MySchedule'))
+const Planner = lazy(()=>import('@/pages/Planner'))
 const Common = lazy(() => import('@/pages/Common'))
 const Admin = lazy(() => import('@/pages/Admin'))
 const Events = lazy(() => import('@/pages/Events'))
@@ -65,9 +66,9 @@ function Workspace({session}:{session:Session}){
         {(mine.length>0||props.me.admin)&&<Route path="/escala" element={<MySchedule {...props} slotId={slotId}/>}/>}
         {managed.length>0&&<Route path="/painel" element={<Admin {...props}/>}/>}
         {extras&&<Route path="/extras" element={<Events {...props} onMonthChange={onMonthChange}/>}/>}
-        {props.me.admin&&<><Route path="/comum" element={<Common {...props}/>}/><Route path="/cadastros" element={<Register {...props}/>}/><Route path="/historico" element={<HistoryPage {...props}/>}/></>}
+        {props.me.admin&&<><Route path="/montar" element={<Planner {...props}/>}/><Route path="/comum" element={<Common {...props}/>}/><Route path="/cadastros" element={<Register {...props}/>}/><Route path="/historico" element={<HistoryPage {...props}/>}/></>}
         <Route path="/perfil" element={<Profile {...props} leave={session.leave}/>}/>
-        <Route path="*" element={['/escala','/painel','/extras','/cadastros','/historico','/comum'].includes(pathname)?<Navigate to={home} replace/>:<NotFound/>}/>
+        <Route path="*" element={['/escala','/painel','/extras','/cadastros','/historico','/comum','/montar'].includes(pathname)?<Navigate to={home} replace/>:<NotFound/>}/>
       </Routes>
       </Suspense>
       </PageBoundary>

@@ -3,10 +3,12 @@ import type { RotationRules } from './autoRoster.ts'
 import { posts as defaultPosts } from './reference.ts'
 import { RJM, serviceKey } from './services.ts'
 import { isDate } from './calendar.ts'
+import { slotsForChecks, usesMonthlyPair } from './draft.ts'
 
 export type Post = { id:string; name:string; active:boolean }
 export type Role = { id:string; name:string; active:boolean; posts:Post[] }
 export type Profile = {
+  id?:string; mainRole?:string; joined?:string
   name:string; active:boolean; posts:string[]; week:number[][]; solo:boolean; limit:number
   start:string; end:string; skipFirst:boolean; skipLast:boolean
 }
@@ -14,7 +16,7 @@ export type FixedRule = {
   id:string; service:string; weekday:number; ordinal:number; time:string; active:boolean
   start:string; end:string; interval:number; excluded:string[]; posts:{postId:string;count:number}[]
 }
-export type TeamSetup = { team:PanelTeam; roles:Role[]; profiles:Profile[]; schedule:FixedRule[] | null }
+export type TeamSetup = { team:PanelTeam; roles:Role[]; profiles:Profile[]; schedule:FixedRule[] | null; gate?:RotationRules['porteiros'] }
 export type SavedSetup = { value:TeamSetup; version:string|null }
 
 export function defaultSetup(team:PanelTeam): TeamSetup {
@@ -29,6 +31,7 @@ export const activePosts = (setup:TeamSetup) => setup.roles.filter(r=>r.active)
 export const postKey = (post:Pick<Post,'id'|'name'>) => post.name
 
 const weekdaysOf = (profile:Profile) => profile.week.flatMap((shifts,d)=>shifts.length?[d]:[])
+const doorLimit = (value?:number) => Math.min(4,value || 4)
 const assigned = (setup:TeamSetup,p:Profile,name:string) => activePosts(setup).some(s=>s.name===name && p.posts.includes(s.id))
 
 export function profileFor(setup:TeamSetup,name:string,rules?:RotationRules): Profile {
@@ -59,6 +62,7 @@ export function profileFor(setup:TeamSetup,name:string,rules?:RotationRules): Pr
 // The old rotation settings remain the fallback. Expand only the profiles
 // explicitly saved by the owner. No role grants administrative privileges.
 export function rulesWithProfiles(rules:RotationRules, setup:TeamSetup): RotationRules {
+  if(setup.team==='porteiros' && setup.gate)return {...rules,porteiros:setup.gate}
   if(!setup.profiles.length) return rules
   if(setup.team==='som') {
     const som=rules.som.slice()
@@ -77,7 +81,7 @@ export function rulesWithProfiles(rules:RotationRules, setup:TeamSetup): Rotatio
       const i=porta.findIndex(r=>r.name===p.name)
       const prior=porta[i]??{name:p.name,rjm:false,rehearsal:false}
       const next={...prior,weekdays:weekdaysOf(p),principal:assigned(setup,p,'Principal'),
-        lateral:assigned(setup,p,p.solo?'Lateral':'Lateral (apoio)'),solo:p.solo,limit:Math.min(4,p.limit||4)}
+        lateral:assigned(setup,p,p.solo?'Lateral':'Lateral (apoio)'),solo:p.solo,limit:doorLimit(p.limit)}
       if(i===-1)porta.push(next)
       else porta[i]=next
     }
@@ -106,7 +110,7 @@ export function editorSetup(setup:TeamSetup|undefined, roster:Roster, rules?:Rot
 
 export function matchesWeek(p:Profile,row:ServiceRow) {
   const {date}=row
-  if(!p.active || !isDate(date) || (p.start && date<p.start) || (p.end && date>p.end)) return false
+  if(!p.active || !isDate(date) || (p.joined && date<p.joined) || (p.start && date<p.start) || (p.end && date>p.end)) return false
   const d=new Date(date+'T00:00:00Z')
   const day=d.getUTCDay()
   if(day===0 || day===6){
@@ -140,12 +144,13 @@ export function canReserve(setup:TeamSetup|undefined,name:string,month:string) {
   const expected=setup.team==='som'?'Oficial':'Pátio'
   const post=activePosts(setup).find(s=>s.name===expected)
   return !!post && (!p || (p.active && p.posts.includes(post.id) && p.week.some(d=>d.length) &&
-    (!p.start || p.start.slice(0,7)<=month) && (!p.end || p.end.slice(0,7)>=month) &&
+    (!p.joined || p.joined.slice(0,7)<=month) && (!p.start || p.start.slice(0,7)<=month) && (!p.end || p.end.slice(0,7)>=month) &&
     (setup.team!=='som'||p.solo)))
 }
 
 export function atLimit(setup:TeamSetup|undefined,name:string,roster:Roster,exceptId?:string){
-  const limit=setup?.profiles.find(p=>p.name===name)?.limit
+  const configured=setup?.profiles.find(p=>p.name===name)?.limit
+  const limit=setup?.team==='porta'?doorLimit(configured):configured
   return !!limit && roster.rows.filter(r=>r.id!==exceptId && r.slots.some(s=>s.name===name)).length>=limit
 }
 
@@ -153,13 +158,16 @@ export function setupWarnings(setup:TeamSetup|undefined, roster:Roster, row:Serv
   if(!setup)return []
   const issues=new Set<string>()
   const active=activePosts(setup)
-  for(const slot of row.slots) {
+  const pair=usesMonthlyPair(roster.team,row)
+  const slots=slotsForChecks(roster,row)
+  const checkedRow=pair?{...row,slots}:row
+  for(const slot of slots) {
     if(!active.some(p=>p.name===slot.post))issues.add('Posto inativo ou fora do cadastro · '+slot.post)
     if(!slot.name)continue
     const member=setup.profiles.find(p=>p.name===slot.name)
-    if(!eligiblePost(setup,slot.name,row,slot.post))issues.add('Confira o posto e a disponibilidade de '+slot.name+'.')
-    if(atLimit(setup,slot.name,roster,row.id))issues.add(slot.name+' ultrapassa o limite do mês.')
-    if(member && !member.solo && !row.slots.some(s=>s.name && s.name!==slot.name &&
+    if(!eligiblePost(setup,slot.name,checkedRow,slot.post))issues.add('Confira o posto e a disponibilidade de '+slot.name+'.')
+    if(!pair && atLimit(setup,slot.name,roster,row.id))issues.add(slot.name+' ultrapassa o limite do mês.')
+    if(member && !member.solo && !slots.some(s=>s.name && s.name!==slot.name &&
       setup.profiles.find(p=>p.name===s.name)?.solo!==false &&
       (setup.team!=='porta' || slot.post!=='Lateral (apoio)' || s.post==='Lateral'))) {
       issues.add(slot.name+' precisa de acompanhamento.')

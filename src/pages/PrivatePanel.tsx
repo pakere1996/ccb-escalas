@@ -6,7 +6,9 @@ import FixedSchedule from '@/components/FixedSchedule'
 import TeamSetupEditor from '@/components/TeamSetupEditor'
 import { canReserve, editorSetup, readSetup, rosterWithProfiles, rulesWithProfiles, setupWarnings, writeSetup, type SavedSetup, type TeamSetup } from '@/lib/teamSetup'
 import { readServices, writeServices, type ServiceSettings } from '@/lib/panelServices'
-import { effectiveServices, reserveEligible, reserveWarning, selectedRules, serviceWarning, type ServiceAccess } from '@/lib/serviceAccess'
+import DyadRestore from '@/components/DyadRestore'
+import GateCycles from '@/components/GateCycles'
+import { activeCustom, effectiveServices, reserveEligible, reserveWarning, selectedRules, serviceWarning, type ServiceAccess } from '@/lib/serviceAccess'
 import { CalendarPlus2, CalendarX2, CalendarDays, ImageDown, LockKeyhole, Pencil, Plus, Users, Settings2, ChevronRight, ChevronLeft, CalendarClock, ListChecks, UserRoundCog, Network } from 'lucide-react'
 import { Modal, Period } from '@/components/Shared'
 import ServiceEditor from '@/components/ServiceEditor'
@@ -14,7 +16,7 @@ import PrivateRestriction from '@/components/PrivateRestriction'
 import PrivateExport from '@/components/PrivateExport'
 import { draftWarnings,newService,normalizeRoster,rehearsal,serviceOrder,usesMonthlyPair } from '@/lib/draft'
 import { fmt,label,shortDays } from '@/lib/logic'
-import { shifts, teams } from '@/types/model'
+import { shifts, originalTeams as teams } from '@/types/model'
 import { panelNames as teamNames, panelTeams, organOptions, type PanelTeam as Team,
   type Originals, type Roster, type Restriction, type ServiceRow } from '@/types/draft'
 import { addMonth, today } from '@/lib/calendar'
@@ -31,6 +33,8 @@ const settingsMenu=[
   {id:'people',title:'Integrantes e disponibilidade',detail:'Postos, dias, turnos, limites e acompanhamento',icon:UserRoundCog},
   {id:'services',title:'Tipos de serviço',detail:'Catálogo e habilitações por pessoa ou por serviço',icon:ListChecks},
   {id:'calendar',title:'Dias fixos e recorrências',detail:'Horários, exceções e vagas por posto',icon:CalendarClock},
+  {id:'gate',title:'Ciclos e duplas',detail:'Ordem, reforços e continuidade mensal',icon:Users},
+  {id:'dyad',title:'Recuperar do Dyad',detail:'Consultar os 18 tipos de serviço e os postos antigos',icon:ListChecks},
 ] as const
 type SettingsView='menu'|typeof settingsMenu[number]['id']
 type Edit = {kind:'row';item:ServiceRow}|{kind:'block';item:Restriction}|{kind:'image';original:boolean}|{kind:'days';name:string;days:number[]}|{kind:'calendar'}|{kind:'reserve'}
@@ -180,12 +184,14 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
       {config==='menu'&&<>
         <h2>Configurar equipe</h2>
         <p className="muted">As regras valem para os próximos rodízios desta equipe. As escalas salvas serão mantidas.</p>
-        {settingsMenu.map(({id,title,detail,icon:Icon})=><button key={id} type="button" className="jp-config-link"
+        {settingsMenu.filter(s=>s.id!=='gate'||team==='porteiros').map(({id,title,detail,icon:Icon})=><button key={id} type="button" className="jp-config-link"
           onClick={()=>configure(id)} disabled={busy}>
           <Icon aria-hidden/><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight aria-hidden/>
         </button>)}
       </>}
       {config!=='menu'&&(!profileRules&&!organ?<p role="status">Aguardando as regras da equipe…</p>:
+        config==='dyad'?<DyadRestore roster={current} access={settings.value} setup={setup} busy={busy} org="Jardim Presidente" destination="jardim-presidente" saveSetup={saveSetup} saveServices={saveServices}/>:
+        config==='gate'?<GateCycles roster={current} setup={setup} base={baseRules?.porteiros} busy={busy} save={saveSetup}/>:
         config==='calendar'?<FixedSchedule roster={current} setup={setup} access={settings.value} save={saveSetup} busy={busy}/>:
         config==='services'?<MemberServices roster={current} rules={profileRules} access={settings.value} busy={busy}
           save={saveServices} editDays={editDays} setup={setup}/>:
@@ -328,12 +334,13 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
     </Modal>}
     {edit?.kind==='row'&&<ServiceEditor key={edit.item.id} roster={roster} initial={edit.item} soundRjm={soundRjm} access={access} setup={editorSetup(effectiveSetup,roster,rules)} busy={busy} close={close}
       save={async row=>{await persist({...roster,rows:replace(rows,edit.item.id,row).sort(serviceOrder)},row?'Serviço salvo em '+fmt(row.date)+'.':'Serviço retirado do rascunho.');show('Escala')}}/>}
-    {edit?.kind==='block'&&<PrivateRestriction roster={roster} custom={access?.custom} initial={edit.item} busy={busy} close={close}
+    {edit?.kind==='block'&&<PrivateRestriction roster={roster} custom={access && activeCustom(access)} inactive={access?.inactive} initial={edit.item} busy={busy} close={close}
       save={async b=>{await persist({...roster,blocks:replace(blocks,edit.item.id,b)},b?'Indisponibilidade registrada.':'Indisponibilidade cancelada.');show('Indisponibilidades')}}/>}
-    {edit?.kind==='image'&&<PrivateExport soundRules={rules?.som} portaRules={rules?.porta} roster={edit.original?original:roster} original={edit.original} close={close}/>}
+    {edit?.kind==='image'&&<PrivateExport checkPair={!edit.original && team==='porteiros' && (!!reserveIssue || rows.some((r,i)=>usesMonthlyPair(team,r)&&warnings[i].length>0))} soundRules={rules?.som} portaRules={rules?.porta} roster={edit.original?original:roster} original={edit.original} close={close}/>}
     {edit?.kind==='calendar'&&<RotationPreview roster={roster} rules={rules} setup={effectiveSetup} access={access} previous={previous} close={close} busy={busy} failure={failure}
       save={result=>{void persist(result,'Escala salva em rascunho. Confira os avisos antes de compartilhar.').then(()=>show('Escala')).catch(()=>undefined)}}/>}
     {edit?.kind==='reserve'&&<Modal title="Reserva do mês" onClose={close}>
+      {team==='porteiros'&&<p className="muted">A dupla é uma reserva mensal. As reuniões cobertas pela reserva não consomem o limite individual.</p>}
       <p>{team==='som'?'Responsável pelos cultos extras':'Dupla para R.J.M. e cultos extras'}</p>
       {reserve.map((n,i)=><label className="field" key={i}>{team==='som'?'Responsável':'Integrante '+(i+1)}
         <select value={n} onChange={e=>setReserve(reserve.map((v,j)=>i===j?e.target.value:v))}>
