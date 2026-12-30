@@ -148,7 +148,18 @@
   }
   .login { display:grid; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; place-items:center; min-height:100dvh; background:var(--navy-pale); padding:24px; }
   .login .panel { max-width:440px; width:100%; padding:32px; }
-  .login h1 { text-align:center; color:#033D60; margin-bottom:6px; }
+  .login h1 { text-align:center; color:#033D60; margin-bottom:4px; }
+  .login-title { text-align:center; margin-bottom:8px; color:#415b6a; }
+  .login .brand { padding-block:20px; }
+  .login .login-help { font-size:.92rem; line-height:1.5; border-top:1px solid #d9e1e8; padding-top:16px; margin-top:6px; }
+  .login .field input { width:100%; min-height:48px; }
+  .login .action { min-height:50px; }
+  @media(max-width:480px) {
+    .login {padding:12px;}
+    .login .panel {padding:20px;}
+    .login .brand {padding:16px 0;}
+    .login .action {padding-inline:.65rem; font-size:1rem;}
+  }
   @media(max-width:1000px){
     .layout main :is(:focus,:target) { scroll-margin-top:72px; }
     .layout aside {display:none}
