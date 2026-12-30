@@ -1,7 +1,7 @@
 import type { Roster, ServiceRow, Slot } from '../types/draft.ts'
 import { addMonth } from './calendar.ts'
 import { isBlocked, meeting, rehearsal, serviceOrder } from './draft.ts'
-import { RJM } from './services.ts'
+import { RJM, serviceKey } from './services.ts'
 
 export interface SoundRule {
   name: string
@@ -25,6 +25,16 @@ const routine = (row: ServiceRow, slot: Slot) => row.service === 'Culto' && row.
 
 function confirmedForMonth(roster: Roster, name: string) {
   return roster.soundDays?.find(p => p.name === name)?.weekdays
+}
+
+export function soundRjmMembers(people: string[], rules?: SoundRule[]) {
+  return people.filter(name => rules?.some(p => p.name === name && p.rjm === true))
+}
+
+export function soundRjmWarning(row: ServiceRow, allowed?: string[]) {
+  if (!allowed || serviceKey(row.service) !== RJM) return ''
+  const invalid = row.slots.find(s => s.name && !allowed.includes(s.name))
+  return invalid ? invalid.name + ' não tem habilitação confirmada para a R.J.M.' : ''
 }
 
 export function pendingSound(roster: Roster, rules: SoundRule[]): string[] {

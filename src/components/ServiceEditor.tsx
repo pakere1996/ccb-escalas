@@ -3,6 +3,7 @@ import { Check, Plus, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/Shared'
 import { daysOf, isDate } from '@/lib/calendar'
 import { isBlocked, newService, sundayMeeting } from '@/lib/draft'
+import { soundRjmWarning } from '@/lib/autoSom'
 import { isSunday, RJM, RJM_DESCRIPTION, RJM_TIME, serviceKey, serviceLabel } from '@/lib/services'
 import { fmt, label } from '@/lib/logic'
 import { posts } from '@/lib/reference'
@@ -12,13 +13,14 @@ import { panelNames as teamNames } from '@/types/draft'
 
 type Props = {
   roster: Roster
+  soundRjm?: string[]
   initial: ServiceRow
   busy: boolean
   close: () => void
   save: (row: ServiceRow | null) => Promise<void>
 }
 
-export default function ServiceEditor({ roster, initial, busy, close, save }: Props) {
+export default function ServiceEditor({ roster, initial, soundRjm, busy, close, save }: Props) {
   const [row, setRow] = useState(initial)
   const [removing, setRemoving] = useState(false)
   const [failure, setFailure] = useState('')
@@ -27,6 +29,8 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
   const [custom, setCustom] = useState(!services.includes(initial.service) || initial.service === 'Outro')
   const service = serviceKey(row.service)
   const meeting = service === RJM
+  const choices = meeting && soundRjm ? soundRjm : roster.people
+  const rjmWarning = soundRjmWarning(row, soundRjm)
   const editing = roster.rows.some(r => r.id === initial.id)
   const locked = busy || pending
   const days = daysOf(roster.month + '-01')
@@ -47,6 +51,7 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
   const time = row.time.trim().split(/\s*\/\s*/).map(t => t.replace(/^(\d):/, '0$1:')).join(' / ')
   const invalid = !isDate(row.date) || !days.includes(row.date) ? 'Escolha uma data de ' + label(days[0]) + '.'
     : !row.service.trim() ? 'Informe o serviço.'
+    : rjmWarning ? rjmWarning + ' Escolha outra integrante ou deixe a vaga em aberto.'
     : time && !time.split(' / ').every(t => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))
       ? 'Use o formato 19:30 ou 17:00 / 19:30. Se o horário ainda não estiver definido, deixe em branco.' : ''
   const other = roster.rows.filter(r => r.id !== initial.id && r.date === row.date)
@@ -132,8 +137,8 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
             <label className="field">Integrante do posto {index + 1}
               <select value={slot.name} onChange={e => changeSlot(index, { name: e.target.value })}>
                 <option value="">Vaga em aberto</option>
-                {slot.name && !roster.people.includes(slot.name) && <option value={slot.name}>{slot.name} · conferir cadastro</option>}
-                {roster.people.map(name => <option key={name}>{name}</option>)}
+                {slot.name && !choices.includes(slot.name) && <option value={slot.name} disabled={!!rjmWarning}>{slot.name} · conferir cadastro</option>}
+                {choices.map(name => <option key={name}>{name}</option>)}
               </select>
             </label>
             <div role="status" className="grid gap-2 empty:hidden">

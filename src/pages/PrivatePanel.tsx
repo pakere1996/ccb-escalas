@@ -1,4 +1,4 @@
-import { pendingSound } from '@/lib/autoSom'
+import { pendingSound, soundRjmMembers, soundRjmWarning } from '@/lib/autoSom'
 import { serviceLabel, RJM } from '@/lib/services'
 import {useEffect, useRef, useState} from 'react'
 import { CalendarPlus2, CalendarX2, CalendarDays, ImageDown, LockKeyhole, Pencil, Plus, Users } from 'lucide-react'
@@ -78,8 +78,15 @@ function Board({original,month,busy,setBusy,rules}:{rules?:RotationRules;origina
   const firstDate=today().startsWith(month)?today():month+'-01'
   const pending=team==='som'&&canGenerate&&rules ? pendingSound(roster,rules.som) : []
   const provisional=team==='som'&&canGenerate&&rules ? people.filter(n=>!rules.som.some(r=>r.name===n&&(r.weekdays.length||r.rjm))) : []
+  const soundRjm=team==='som'&&canGenerate ? soundRjmMembers(people,rules?.som) : undefined
+  const allDays=team==='som'&&canGenerate ? rules?.som.filter(r=>!r.skipEdges&&new Set(r.weekdays).size===7) : undefined
   const editDays=(n:string)=>open({kind:'days',name:n,days:roster.soundDays?.find(s=>s.name===n)?.weekdays??[]})
-  const warnings=rows.map(row=>draftWarnings(roster,row))
+  const warnings=rows.map(row=>{
+    const issues=draftWarnings(roster,row)
+    const warning=rules&&soundRjmWarning(row,soundRjm)
+    if(warning)issues.push(warning)
+    return issues
+  })
   const count=warnings.filter(w=>w.length).length
   const serviceCount=rows.length
   const slots=rows.flatMap(r=>r.slots).filter(s=>s.name).length
@@ -205,7 +212,10 @@ function Board({original,month,busy,setBusy,rules}:{rules?:RotationRules;origina
         </fieldset>
         <button type="button" className="secondary" disabled={busy||!organServices.length} onClick={()=>save({...roster,organServices},'Serviços das organistas salvos.')}>Salvar serviços</button>
       </> : <p className="muted">As listas iniciais vêm das escalas de janeiro. Um nome adicionado aqui vale para o mês e a equipe em aberto.</p>}
-      {people.map((n,i)=><div className="split" key={n}><strong>{organ?(i+1)+'. ':''}{n}</strong>
+      {people.map((n,i)=><div className="split" key={n}><span>
+        <strong>{organ?(i+1)+'. ':''}{n}</strong>
+        {allDays?.some(p=>p.name===n)&&<small className="block">Todos os dias · {soundRjm?.includes(n)?'Inclui R.J.M.':'Exceto R.J.M.'}</small>}
+      </span>
         {provisional.includes(n)&&<button className="text-button" disabled={busy} aria-label={'Confirmar dias de '+n} onClick={()=>editDays(n)}>
           {roster.soundDays?.find(s=>s.name===n)?.weekdays.map(d=>shortDays[d]).join(' · ')||'Confirmar dias'}
         </button>}
@@ -241,7 +251,7 @@ function Board({original,month,busy,setBusy,rules}:{rules?:RotationRules;origina
         onClick={()=>save({...roster,soundDays:roster.soundDays?.filter(s=>s.name!==edit.name)},'Disponibilidade voltou a ficar pendente.')}>Voltar para “A confirmar”</button>}
       {failure&&<p role="alert">{failure}</p>}
     </Modal>}
-    {edit?.kind==='row'&&<ServiceEditor key={edit.item.id} roster={roster} initial={edit.item} busy={busy} close={close}
+    {edit?.kind==='row'&&<ServiceEditor key={edit.item.id} roster={roster} initial={edit.item} soundRjm={soundRjm} busy={busy} close={close}
       save={async row=>{await persist({...roster,rows:replace(rows,edit.item.id,row).sort(serviceOrder)},row?'Serviço salvo em '+fmt(row.date)+'.':'Serviço retirado do rascunho.');show('Escala')}}/>}
     {edit?.kind==='block'&&<PrivateRestriction roster={roster} initial={edit.item} busy={busy} close={close}
       save={async b=>{await persist({...roster,blocks:replace(blocks,edit.item.id,b)},b?'Indisponibilidade registrada.':'Indisponibilidade cancelada.');show('Indisponibilidades')}}/>}

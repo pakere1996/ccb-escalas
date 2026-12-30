@@ -50,9 +50,11 @@ function roster(data, team, month) {
       && block.start <= block.end && shifts.includes(block.shift) && text(block.service, 160, true))
 }
 
+function weekdays(items) {
+  return list(items, 7, n => Number.isInteger(n) && n >= 0 && n <= 6)
+}
 function rotations(data) {
   const name = s => text(s, 160)
-  const weekdays = items => list(items, 7, n => Number.isInteger(n) && n >= 0 && n <= 6)
   const flags = (obj, keys) => keys.every(k => typeof obj[k] === 'boolean')
   const index = (n, size) => Number.isInteger(n) && n > 0 && n <= size
   const p = data?.porteiros
@@ -142,10 +144,44 @@ async function put(request, bucket, key, type, onlyIf, team, month) {
   if (!(type === png ? pngHeader(bytes) : validJson(bytes, team, month))) {
     return reply(400, 'Confira o formato do arquivo, a equipe e as datas.')
   }
+  return store(bucket, key, bytes, type, onlyIf)
+}
+
+async function store(bucket, key, bytes, type, onlyIf) {
   // R2 evaluates the condition and stores the body in one operation.
   const result = await bucket.put(key, bytes, { onlyIf, httpMetadata: { contentType: type } })
-  if (!result) return reply(412, 'A versão mudou. Reabra a escala antes de tentar novamente.')
+  if (!result) return reply(412, 'A versão mudou. Atualize os dados antes de tentar novamente.')
   return reply(200, null, { ETag: etag(result) })
+}
+
+// Only the authenticated maintenance service can correct a member's usual days.
+// Never accept a whole replacement roster or infer permission for R.J.M.
+async function patchSoundDays(request, bucket) {
+  const headers = request.headers
+  if (headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== json) return reply(415, 'Use JSON.')
+  const match = headers.get('If-Match')
+  if (match === null) return reply(428, 'Informe a versão do cadastro.')
+  if (!/^"[a-zA-Z0-9._:-]{1,128}"$/.test(match) || headers.has('If-None-Match')) return reply(400, 'Versão inválida.')
+  const bytes = await boundedBody(request, 2048)
+  if (!bytes) return reply(413, 'Dados acima do limite.')
+  let patch
+  try {
+    patch = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch { return reply(400, 'JSON inválido.') }
+  if (!fields(patch, ['name','weekdays']) || !text(patch.name) || !weekdays(patch.weekdays)
+      || !patch.weekdays.length || new Set(patch.weekdays).size !== patch.weekdays.length) {
+    return reply(400, 'Confira o nome e os dias de atendimento.')
+  }
+  const key = 'rotations-v1.json'
+  const current = await bucket.get(key)
+  if (!current) return reply(404, 'Cadastro não encontrado.')
+  if (etag(current) !== match) return reply(412, 'O cadastro mudou. Recarregue os dados.')
+  const config = await new Response(current.body).json()
+  if (!rotations(config)) return reply(409, 'Revise o cadastro de origem.')
+  const found = config.som.filter(p => p.name === patch.name)
+  if (found.length !== 1) return reply(409, 'Confira a identificação da integrante do Som.')
+  found[0].weekdays = patch.weekdays
+  return store(bucket, key, new TextEncoder().encode(JSON.stringify(config)), json, { etagMatches: current.etag })
 }
 
 const denied = () => reply(403, 'Acesso negado.')
@@ -167,6 +203,11 @@ async function route(request, bucket) {
   }
   if (path === '/api/rotations') {
     return request.method === 'GET' ? get(bucket, 'rotations-v1.json', json) : method('GET')
+  }
+  if (path === '/api/rotations/som/weekdays') {
+    if (request.method !== 'PATCH') return method('PATCH')
+    if (headers.has(userHeader) || headers.has('Origin') || headers.get('X-CCB-Import') !== 'weekdays') return denied()
+    return patchSoundDays(request, bucket)
   }
   const initial = /^\/api\/import\/(base|som|porta|porteiros|rotations)$/.exec(path)
   if (initial) {

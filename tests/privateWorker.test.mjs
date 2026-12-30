@@ -205,6 +205,37 @@ test('regras de rodízio privadas são validadas e não substituem a base nem os
   assert.equal((await call(bucket,'/api/base')).status,404)
 })
 
+test('correção permanente no Som muda só os dias, preservando as habilitações e demais cadastros', async () => {
+  const bucket = mock()
+  const url = '/api/rotations/som/weekdays'
+  const person = {name:'Integrante A', weekdays:[], rjm:false, skipEdges:false, meeting:2, rehearsal:3, extra:1}
+  const cycle = {order:['A','B'],last:1}
+  const config = {som:[person, {...person,name:'Integrante B',rjm:true,weekdays:[0]}],porta:[],
+    porteiros:{month:'2027-01',cycles:{0:cycle,1:cycle,4:cycle},pairs:[['A','B']],lastPair:1,pairForMeeting:true}}
+  const saved = await call(bucket, '/api/import/rotations', 'POST', initial, config)
+  const service = {...json, 'X-CCB-Import':'weekdays'}
+  const headers = {...service, 'If-Match':saved.headers.get('etag')}
+  const patch = {name:person.name, weekdays:[0,1,2,3,4,5,6]}
+  const update = (h, data = patch) => call(bucket, url, 'PATCH', h, data)
+  assert.equal((await call(bucket, url, 'PUT', headers, patch)).status, 405)
+  for (const h of [initial, {...headers,...owner}, {...headers, Origin:origin}, {...headers,'Sec-Fetch-Site':'cross-site'}]) {
+    assert.equal((await update(h)).status, 403)
+  }
+  assert.equal((await update(service)).status, 428)
+  assert.equal((await update({...headers,'If-Match':'*'})).status, 400)
+  assert.equal((await update({...headers,'If-None-Match':'*'})).status, 400)
+  assert.equal((await update(headers,{...patch,name:'Ausente'})).status, 409)
+  for (const value of ['{', {...patch,rjm:true}, {...patch,extra:0}, ...[[],[7],[0,0],['1']].map(weekdays=>({...patch,weekdays}))]) {
+    assert.equal((await update(headers,value)).status, 400)
+  }
+  assert.deepEqual(await (await call(bucket, '/api/rotations')).json(), config)
+  assert.equal((await update(headers)).status, 200)
+  assert.equal((await update(headers,{...patch,weekdays:[4]})).status, 412)
+  person.weekdays = patch.weekdays
+  assert.deepEqual(await (await call(bucket, '/api/rotations')).json(), config)
+  assert.deepEqual([...bucket.files.keys()], ['rotations-v1.json'])
+})
+
 test('o cadastro de organistas fica em documentos separados por mês',async()=>{
   const bucket=mock()
   const route='/api/draft/organistas/2027-01'

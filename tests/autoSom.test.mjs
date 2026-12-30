@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fillSound, pendingSound } from '../src/lib/autoSom.ts'
+import { fillSound, pendingSound, soundRjmMembers, soundRjmWarning } from '../src/lib/autoSom.ts'
 import { regularServices } from '../src/lib/draft.ts'
 
 const name = 'Integrante nova'
@@ -12,6 +12,43 @@ const roster = rows => ({ team: 'som', month: '2027-02', people: [name], rows, r
 const prior = rows => ({ ...roster(rows), month: '2027-01' })
 const history = prior([entry('2027-01-17', name), entry('2027-01-28', name)])
 const dates = r => r.rows.filter(row => row.slots.some(s => s.name === name)).map(row => row.date)
+
+test('todos os dias permitem culto, extras e especiais, sem liberar R.J.M. nem exigir confirmação', () => {
+  const rules = [{ ...candidate, weekdays: [0,1,2,3,4,5,6] }]
+  const r = roster([
+    entry('2027-02-01'), entry('2027-02-02', '', 'Culto extra'),
+    entry('2027-02-06', '', 'Reunião de encarregados', '14:00'),
+    entry('2027-02-07', '', 'Ensaio local + culto', '17:00 / 19:30'),
+    entry('2027-02-14', '', 'R.J.M.', '10:00', 'R.J.M.'), entry('2027-02-14'),
+    entry('2027-02-18'),
+  ])
+  r.soundDays = [{ name, weekdays: [4] }]
+  r.blocks.push({ name, start:'2027-02-18', end:'2027-02-18', shift:'night', service:'' })
+  const warnings = fillSound(r, history, rules)
+  assert.deepEqual(dates(r), ['2027-02-01','2027-02-02','2027-02-06','2027-02-07','2027-02-14'])
+  assert.equal(r.rows[4].slots[0].name, '')
+  assert.equal(r.reserve, name)
+  assert.deepEqual(pendingSound(r, rules), [])
+  assert.doesNotMatch(warnings.join(' '), /a confirmar/i)
+})
+
+test('na edição, só permite integrantes do mês com habilitação explícita para a R.J.M.', () => {
+  const people = [name, 'Habilitada', 'Sem cadastro']
+  const rules = [{ ...candidate, weekdays: [0,1,2,3,4,5,6] },
+    { ...candidate, name:'Habilitada', rjm:true }, { ...candidate, name:'Fora do mês', rjm:true }]
+  const allowed = soundRjmMembers(people, rules)
+  assert.deepEqual(allowed, ['Habilitada'])
+  assert.deepEqual(soundRjmMembers(people, undefined), [])
+  const row = entry('2027-02-07', name, 'RJM')
+  const original = structuredClone(row)
+  assert.match(soundRjmWarning(row, allowed), /Integrante nova.*R\.J\.M\./)
+  assert.deepEqual(row, original)
+  assert.equal(soundRjmWarning(row, undefined), '')
+  assert.equal(soundRjmWarning({ ...row, service: 'Culto' }, allowed), '')
+  assert.ok(soundRjmWarning(entry(row.date, 'Sem cadastro', 'Reunião de Jovens e Menores'), allowed))
+  assert.equal(soundRjmWarning(entry(row.date, '', 'R.J.M.'), allowed), '')
+  assert.equal(soundRjmWarning(entry(row.date, 'Habilitada', 'R.J.M.'), allowed), '')
+})
 
 test('sugere apenas os dias já atendidos como oficial em culto regular e aponta datas pendentes', () => {
   const r = roster([
