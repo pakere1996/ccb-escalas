@@ -190,3 +190,27 @@ test('falhas de armazenamento não expõem detalhes do serviço', async () => {
     assert.doesNotMatch(await result.text(), /detalhe interno/)
   }
 })
+
+test('regras de rodízio privadas são validadas e não substituem a base nem os rascunhos',async()=>{
+  const bucket=mock()
+  const url='/api/import/rotations'
+  const c={order:['A','B','C','D'],last:2}
+  const config={som:[],porta:[],porteiros:{month:'2027-01',cycles:{0:c,1:c,4:c},
+    pairs:[['A','B']],lastPair:1,pairForMeeting:true}}
+  assert.equal((await call(bucket,url,'POST',editor,config)).status,403)
+  assert.equal((await call(bucket,url,'POST',initial,{...config,notes:'extra'})).status,400)
+  assert.equal((await call(bucket,url,'POST',initial,config)).status,200)
+  assert.equal((await call(bucket,url,'POST',initial,config)).status,412)
+  assert.deepEqual(await (await call(bucket,'/api/rotations')).json(),config)
+  assert.equal((await call(bucket,'/api/base')).status,404)
+})
+
+test('o cadastro de organistas fica em documentos separados por mês',async()=>{
+  const bucket=mock()
+  const route='/api/draft/organistas/2027-01'
+  const data={...roster('organistas'),organServices:['Culto','R.J.M.'],generated:true}
+  assert.equal((await call(bucket,route,'PUT',create,{...data,organServices:['desconhecido']})).status,400)
+  assert.equal((await call(bucket,route,'PUT',create,data)).status,200)
+  assert.deepEqual(await (await call(bucket,route)).json(),data)
+  assert.equal((await call(bucket,path)).status,404)
+})

@@ -1,0 +1,67 @@
+import { useMemo, useState } from 'react'
+import { Check } from 'lucide-react'
+import { Modal } from './Shared'
+import { propose, type RotationRules } from '@/lib/autoRoster'
+import { draftWarnings, firstSaturday, rehearsal, usesMonthlyPair } from '@/lib/draft'
+import { rehearsalOwner } from '@/lib/autoPorta'
+import { serviceLabel } from '@/lib/services'
+import { fmt, label } from '@/lib/logic'
+import { panelNames, type Roster } from '@/types/draft'
+
+type Props = {
+  roster: Roster
+  previous?: Roster
+  rules?: RotationRules
+  busy: boolean
+  failure: string
+  save: (value: Roster) => void
+  close: () => void
+}
+
+export default function RotationPreview({roster, previous, rules, busy, failure, save, close}: Props) {
+  const [includeCalendar, setCalendar] = useState(!roster.generated)
+  const { plan, error } = useMemo(() => {
+    try {
+      return { plan: propose(roster,previous,rules,includeCalendar) }
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Confira as regras e o cadastro da equipe.' }
+    }
+  }, [roster,previous,rules,includeCalendar])
+
+  const team = roster.team
+  const heading = panelNames[team] + ' · ' + label(roster.month + '-01')
+  const result = plan?.roster
+  return <Modal title={plan ? 'Conferir escala' : 'Gerar escala'} onClose={close}>
+    <strong>{heading}</strong>
+    {error && <p role="alert">{error}</p>}
+    {plan && result && <>
+      <p className="receipt" role="status">{plan.assigned} {plan.assigned===1?'posto preenchido':'postos preenchidos'} · {plan.added} {plan.added===1?'novo serviço':'novos serviços'}</p>
+      {team === 'porta' && <p className="muted">Reunião de encarregados em {fmt(firstSaturday(roster.month))} às 14h, sem postos da Porta.</p>}
+      {roster.rows.length>0 && <label className="line"><input type="checkbox" checked={includeCalendar} disabled={busy} onChange={e=>setCalendar(e.target.checked)}/>
+        Incluir serviços regulares que estiverem faltando</label>}
+      {includeCalendar && roster.rows.length>0 && <p className="muted">Os nomes existentes foram mantidos. Se já cancelou ou remarcou serviços, desmarque a opção para preservar o calendário.</p>}
+      {plan.vacancies>0 && <p className="notice">{plan.vacancies} vaga(s) ainda em aberto. Confira antes de compartilhar.</p>}
+      {plan.warnings.map(w=><p className="notice" key={w}>{w}</p>)}
+      <p className="muted">Confira os nomes e os avisos. Salvar mantém esta escala em rascunho na sua área privada.</p>
+      {result.reserve && <strong>{team==='som'?'Extras':'Dupla do mês'} · {result.reserve}</strong>}
+      <div className="jp-plan">
+        {result.rows.map(row=>{
+          const owner=team==='porta' && row.service===rehearsal ? rehearsalOwner(row,rules?.porta??[],result.blocks) : ''
+          return <div key={row.id}>
+            <strong>{fmt(row.date).slice(0,5)} · {serviceLabel(row.service)}</strong>
+            <span className="muted">{row.time||'Horário a confirmar'}</span>
+            {owner && <span>Ensaio · {owner}</span>}
+            {usesMonthlyPair(team,row) && <span>Dupla do mês · {result.reserve||'A definir'}</span>}
+            {row.slots.map((slot,i)=><span key={i}>{slot.post} · {slot.name||'Vaga'}</span>)}
+            {draftWarnings(result,row).map(w=><span className="jp-issue" key={w}>{w}</span>)}
+          </div>
+        })}
+      </div>
+      {failure && <p role="alert">{failure}</p>}
+      <button className="action" disabled={busy||!result.rows.length} onClick={()=>save(result)}>
+        <Check size={18} aria-hidden/>{busy?'Salvando…':'Salvar escala em rascunho'}
+      </button>
+      <button className="secondary" disabled={busy} onClick={close}>Voltar sem salvar</button>
+    </>}
+  </Modal>
+}

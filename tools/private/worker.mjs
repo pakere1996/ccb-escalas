@@ -31,7 +31,11 @@ function time(value) {
   return value === '' || (text(value, 64) && value.split('/').every(part => /^([01]\d|2[0-3]):[0-5]\d$/.test(part.trim())))
 }
 function roster(data, team, month) {
-  return fields(data, ['team', 'month', 'people', 'reserve', 'rows', 'blocks'])
+  const keys = ['team', 'month', 'people', 'reserve', 'rows', 'blocks']
+  if (typeof data?.generated === 'boolean') keys.push('generated')
+  if (team === 'organistas' && list(data?.organServices, 4, v =>
+    ['Culto', 'R.J.M.', 'Ensaio local', 'Reunião de encarregados'].includes(v))) keys.push('organServices')
+  return fields(data, keys)
     && data.team === team && data.month === month && text(data.reserve, 512, true)
     && list(data.people, 512, name => text(name))
     && list(data.rows, 512, row => fields(row, ['id', 'date', 'service', 'time', 'slots'])
@@ -42,9 +46,31 @@ function roster(data, team, month) {
       && block.start <= block.end && shifts.includes(block.shift) && text(block.service, 160, true))
 }
 
+function rotations(data) {
+  const name = s => text(s, 160)
+  const weekdays = items => list(items, 7, n => Number.isInteger(n) && n >= 0 && n <= 6)
+  const flags = (obj, keys) => keys.every(k => typeof obj[k] === 'boolean')
+  const index = (n, size) => Number.isInteger(n) && n > 0 && n <= size
+  const p = data?.porteiros
+  return fields(data, teams)
+    && list(data.som, 128, m => fields(m, ['name','weekdays','rjm','skipEdges','rehearsal','meeting','extra'])
+      && name(m.name) && weekdays(m.weekdays) && flags(m, ['rjm','skipEdges'])
+      && [m.rehearsal,m.meeting,m.extra].every(n => Number.isInteger(n) && n >= 0 && n <= 120))
+    && list(data.porta, 128, m => fields(m, ['name','weekdays','principal','lateral','solo','rjm','rehearsal','limit'])
+      && name(m.name) && weekdays(m.weekdays) && flags(m, ['principal','lateral','solo','rjm','rehearsal'])
+      && index(m.limit, 4))
+    && fields(p, ['month','cycles','pairs','lastPair','pairForMeeting']) && p.month === '2027-01'
+    && typeof p.pairForMeeting === 'boolean' && fields(p.cycles, ['0','1','4'])
+    && Object.values(p.cycles).every(c =>
+      (fields(c, ['order','last']) || (fields(c, ['order','last','fixed']) && name(c.fixed)))
+      && list(c.order, 128, name) && index(c.last, c.order.length))
+    && list(p.pairs, 128, pair => list(pair, 2, name) && pair.length === 2) && index(p.lastPair, p.pairs.length)
+}
+
 function validJson(bytes, team, month) {
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    if (team === 'rotations') return rotations(data)
     if (team) return roster(data, team, month)
     return fields(data, teams) && teams.every(key => roster(data[key], key, '2027-01'))
   } catch {
@@ -135,16 +161,22 @@ async function route(request, bucket) {
   if (image) {
     return request.method === 'GET' ? get(bucket, image[1] + '.png', png) : method('GET')
   }
-  const initial = /^\/api\/import\/(base|som|porta|porteiros)$/.exec(path)
+  if (path === '/api/rotations') {
+    return request.method === 'GET' ? get(bucket, 'rotations-v1.json', json) : method('GET')
+  }
+  const initial = /^\/api\/import\/(base|som|porta|porteiros|rotations)$/.exec(path)
   if (initial) {
     if (request.method !== 'POST') return method('POST')
     // The authenticated service has no browser Origin or owner identity header.
     if (headers.has(userHeader) || headers.has('Origin') || headers.get('X-CCB-Import') !== 'initial') return denied()
+    if (initial[1] === 'rotations') {
+      return put(request, bucket, 'rotations-v1.json', json, { etagDoesNotMatch: '*' }, 'rotations')
+    }
     const base = initial[1] === 'base'
     return put(request, bucket, base ? 'base.json' : initial[1] + '.png', base ? json : png,
       { etagDoesNotMatch: '*' })
   }
-  const draft = /^\/api\/draft\/(som|porta|porteiros)\/((?!0000)\d{4}-(?:0[1-9]|1[0-2]))$/.exec(path)
+  const draft = /^\/api\/draft\/(som|porta|porteiros|organistas)\/((?!0000)\d{4}-(?:0[1-9]|1[0-2]))$/.exec(path)
   if (!draft) return reply(404, 'Endereço não encontrado.')
   const [, team, month] = draft
   const key = 'drafts/' + team + '/' + month + '.json'

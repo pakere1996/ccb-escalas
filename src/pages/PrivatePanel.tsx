@@ -5,13 +5,18 @@ import { Modal, Period } from '@/components/Shared'
 import ServiceEditor from '@/components/ServiceEditor'
 import PrivateRestriction from '@/components/PrivateRestriction'
 import PrivateExport from '@/components/PrivateExport'
-import { draftWarnings,newService,normalizeRoster,regularServices,serviceOrder,usesMonthlyPair } from '@/lib/draft'
+import { draftWarnings,newService,normalizeRoster,rehearsal,serviceOrder,usesMonthlyPair } from '@/lib/draft'
 import { fmt,label,shortDays } from '@/lib/logic'
-import { shifts,teams,teamNames,type Team } from '@/types/model'
-import type { Originals, Roster, Restriction, ServiceRow } from '@/types/draft'
-import { today } from '@/lib/calendar'
+import { shifts, teams } from '@/types/model'
+import { panelNames as teamNames, panelTeams, organOptions, type PanelTeam as Team,
+  type Originals, type Roster, type Restriction, type ServiceRow } from '@/types/draft'
+import { addMonth, today } from '@/lib/calendar'
+import type { RotationRules } from '@/lib/autoRoster'
+import { rehearsalOwner } from '@/lib/autoPorta'
+import RotationPreview from '@/components/RotationPreview'
 
 const january='2027-01'
+const organBase:Roster={team:'organistas',month:january,people:[],rows:[],reserve:'',organServices:[],blocks:[]}
 const sections=['Escala','Indisponibilidades','Equipe'] as const
 type Section=typeof sections[number]
 type Edit = {kind:'row';item:ServiceRow}|{kind:'block';item:Restriction}|{kind:'image';original:boolean}|{kind:'calendar'}|{kind:'reserve'}
@@ -33,9 +38,11 @@ async function readRoster(team:Team,month:string,original:Roster,signal:AbortSig
   return {roster:normalizeRoster(roster),etag}
 }
 
-function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:boolean;setBusy:(busy:boolean)=>void}) {
+function Board({original,month,busy,setBusy,rules}:{rules?:RotationRules;original:Roster;month:string;busy:boolean;setBusy:(busy:boolean)=>void}) {
   const team=original.team
   const [loaded,setLoaded]=useState<Loaded>()
+  const [previous,setPrevious]=useState<Roster>()
+  const [organServices,setOrganServices]=useState<string[]>([])
   const [failure,fail]=useState('')
   const [feedback,notice]=useState('')
   const [section,show]=useState<Section>('Escala')
@@ -45,15 +52,28 @@ function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:
   const lock=useRef(false)
   useEffect(()=>{
     const controller=new AbortController()
-    readRoster(team,month,original,controller.signal).then(r=>{
-      if(!controller.signal.aborted)setLoaded(r)
+    const prior=addMonth(month+'-01',-1).slice(0,7)
+    Promise.all([
+      readRoster(team,month,original,controller.signal),
+      month>january ? readRoster(team,prior,original,controller.signal) : undefined,
+    ]).then(([r,prev])=>{
+      if(controller.signal.aborted)return
+      if(prev) setPrevious(prev.roster)
+      if(team==='organistas' && !r.etag && prev?.etag){
+        r.roster={...r.roster,people:prev.roster.people,organServices:prev.roster.organServices??[]}
+      }
+      setOrganServices(r.roster.organServices??[])
+      setLoaded(r)
     }).catch(()=>{if(!controller.signal.aborted)fail('Não foi possível consultar o rascunho.')})
     return ()=>controller.abort()
   },[month,team,original])
   if(!loaded)return failure?<Retry text={failure}/>:<p role="status">Abrindo a escala…</p>
   const {roster,etag}=loaded
   const {people,rows,blocks}=roster
-  const isBase=month===january
+  const organ=team==='organistas'
+  const isBase=month===january && !organ
+  const canGenerate=organ || month>january
+  const needsSetup=organ && (!people.length || !roster.organServices?.length)
   const firstDate=today().startsWith(month)?today():month+'-01'
   const warnings=rows.map(row=>draftWarnings(roster,row))
   const count=warnings.filter(w=>w.length).length
@@ -95,9 +115,13 @@ function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:
         <span><b>{people.length}</b>Integrantes</span>
         <span><b>{slots}</b>Designações</span>
       </div>
-      <button className="jp-export" disabled={!serviceCount||busy} onClick={()=>exportImage(false)}>
+      {canGenerate&&!organ&&!rules&&<span role="status">Carregando regras de rodízio…</span>}
+      {canGenerate&&<button className="jp-export" disabled={busy||(!organ&&!rules)} onClick={()=>needsSetup?show('Equipe'):open({kind:'calendar'})}>
+        <CalendarDays size={20} aria-hidden/> {needsSetup?'Configurar organistas':slots?'Completar escala':'Gerar escala automática'}
+      </button>}
+      {serviceCount>0&&<button className={canGenerate?'jp-source':'jp-export'} disabled={busy} onClick={()=>exportImage(false)}>
         <ImageDown size={20} aria-hidden/> Ver e baixar PNG
-      </button>
+      </button>}
       {isBase&&<button className="jp-source" onClick={()=>exportImage(true)}>Ver PNG original do Excel</button>}
     </section>
     <div className="jp-quick">
@@ -116,11 +140,12 @@ function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:
       </div>
       {count>0&&<p className="notice">{count} {count===1?'serviço precisa':'serviços precisam'} de conferência. Veja os avisos nas datas.</p>}
       {!rows.length && <div className="panel stack">
-        <h3>Montar a escala de {label(month+'-01')}</h3>
-        <p>Comece com a Reunião de Jovens e Menores aos domingos às 10h e os cultos de domingo, segunda e quinta às 19h30. Os postos ficarão em branco para você preencher.</p>
-        <button className="action" disabled={busy} onClick={()=>open({kind:'calendar'})}><CalendarDays size={18} aria-hidden/>Montar calendário</button>
+        <h3>{needsSetup?'Organistas':'Montar a escala de '+label(month+'-01')}</h3>
+        <p>{organ?'Escolha os serviços e cadastre as organistas na ordem do rodízio. O cadastro é independente das outras equipes.':
+          'O gerador monta os serviços do mês e distribui os postos. Você confere a prévia antes de salvar.'}</p>
         <p className="muted">Você também pode adicionar os serviços um a um.</p>
       </div>}
+      {canGenerate&&!!rows.length&&!slots&&<p className="notice">O calendário já existe. Use “Gerar escala automática” para completar os serviços e os postos.</p>}
       {rows.length>0&&<p className="muted">Toque em um serviço para editar o rascunho. O Excel permanece intacto.</p>}
       <div className="jp-days">
         {rows.map((row,i)=><button type="button" key={row.id} disabled={busy} className="jp-day" onClick={()=>open({kind:'row',item:row})}>
@@ -128,6 +153,9 @@ function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:
           <span className="jp-slot">
             <strong>{serviceLabel(row.service)}</strong>
             {row.time&&<span className="muted">{row.time}</span>}
+            {team==='porta'&&row.service===rehearsal&&roster.generated&&<span>
+              <span className="jp-post">Ensaio</span> {rehearsalOwner(row,rules?.porta??[],blocks)||'A confirmar'}
+            </span>}
             {usesMonthlyPair(team,row)&&<span><span className="jp-post">Dupla do mês</span> {roster.reserve||'A definir'}</span>}
             {row.slots.map((s,n)=><span key={n}>{row.service!==RJM||s.post!==RJM?<span className="jp-post">{s.post}</span>:null} {s.name||'Vaga'}</span>)}
             {warnings[i].map(w=><span className="jp-issue" key={w}>{w}</span>)}
@@ -135,7 +163,7 @@ function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:
           <Pencil size={17} aria-hidden/>
         </button>)}
       </div>
-      {team!=='porta'&&<button className="jp-reserve" disabled={busy} onClick={()=>{setReserve(roster.reserve);open({kind:'reserve'})}}>
+      {!organ&&team!=='porta'&&<button className="jp-reserve" disabled={busy} onClick={()=>{setReserve(roster.reserve);open({kind:'reserve'})}}>
         <strong>{team==='som'?'Responsável pelos extras':'Dupla da R.J.M. e cultos extras'}</strong>
         <span>{roster.reserve||'Definir para o mês'}</span><Pencil size={16} aria-hidden/>
       </button>}
@@ -153,24 +181,37 @@ function Board({original,month,busy,setBusy}:{original:Roster;month:string;busy:
     </section>}
     {section==='Equipe'&&<section className="panel stack">
       <h2 className="line"><Users aria-hidden/>Integrantes do mês</h2>
-      <p className="muted">As listas iniciais vêm das escalas de janeiro. Um nome adicionado aqui vale para o mês e a equipe em aberto.</p>
-      {people.map(n=><div className="split" key={n}><strong>{n}</strong><span className="badge">{rows.flatMap(r=>r.slots).filter(s=>s.name===n).length} postos</span></div>)}
-      <form className="stack" onSubmit={e=>{e.preventDefault();save({...roster,people:[...people,name.trim()]},'Integrante adicionado ao mês.') }}>
+      {organ ? <>
+        <p>Cadastre na ordem do rodízio. Para cada serviço selecionado, o aplicativo sugere uma organista de cada vez. A ordem continua a partir do mês anterior.</p>
+        <p className="muted">O cadastro antigo não foi localizado. Os nomes e os serviços daqui seguem para o próximo mês ao abri-lo pela primeira vez.</p>
+        <fieldset className="stack"><legend className="font-semibold">Serviços atendidos</legend>
+          {organOptions.map(s=><label className="line" key={s}>
+            <input type="checkbox" checked={organServices.includes(s)} onChange={e=>setOrganServices(e.target.checked?[...organServices,s]:organServices.filter(x=>x!==s))}/>
+            {serviceLabel(s)}
+          </label>)}
+        </fieldset>
+        <button type="button" className="secondary" disabled={busy||!organServices.length} onClick={()=>save({...roster,organServices},'Serviços das organistas salvos.')}>Salvar serviços</button>
+      </> : <p className="muted">As listas iniciais vêm das escalas de janeiro. Um nome adicionado aqui vale para o mês e a equipe em aberto.</p>}
+      {people.map((n,i)=><div className="split" key={n}><strong>{organ?(i+1)+'. ':''}{n}</strong>
+        {organ&&i>0&&<button className="text-button" disabled={busy} aria-label={'Subir '+n+' na ordem'} onClick={()=>{
+          const list=people.slice()
+          list.splice(i,1)
+          list.splice(i-1,0,n)
+          save({...roster,people:list},'Ordem do rodízio salva.')
+        }}>Subir</button>}<span className="badge">{rows.flatMap(r=>r.slots).filter(s=>s.name===n).length} postos</span></div>)}
+      <form className="stack" onSubmit={e=>{e.preventDefault();save({...roster,...(organ?{organServices}:{}),people:[...people,name.trim()]},'Integrante adicionado ao mês.') }}>
         <label className="field">Novo integrante<input value={name} onChange={e=>person(e.target.value)} maxLength={70}/></label>
         <button className="secondary" disabled={busy||!name.trim()||people.some(n=>n.trim().toUpperCase()===name.trim().toUpperCase())}>Adicionar integrante</button>
       </form>
+      {organ&&!needsSetup&&<button className="action" disabled={busy} onClick={()=>open({kind:'calendar'})}>Gerar escala automática</button>}
     </section>}
     {edit?.kind==='row'&&<ServiceEditor key={edit.item.id} roster={roster} initial={edit.item} busy={busy} close={close}
       save={async row=>{await persist({...roster,rows:replace(rows,edit.item.id,row).sort(serviceOrder)},row?'Serviço salvo em '+fmt(row.date)+'.':'Serviço retirado do rascunho.');show('Escala')}}/>}
     {edit?.kind==='block'&&<PrivateRestriction roster={roster} initial={edit.item} busy={busy} close={close}
       save={async b=>{await persist({...roster,blocks:replace(blocks,edit.item.id,b)},b?'Indisponibilidade registrada.':'Indisponibilidade cancelada.');show('Indisponibilidades')}}/>}
-    {edit?.kind==='image'&&<PrivateExport roster={edit.original?original:roster} original={edit.original} close={close}/>}
-    {edit?.kind==='calendar'&&<Modal title="Montar o calendário?" onClose={close}>
-      <p>{label(month+'-01')} · {teamNames[team]}</p>
-      <p>A R.J.M. entra aos domingos às 10h. Os cultos de domingo, segunda e quinta entram às 19h30. Confira os postos antes de definir os nomes.</p>
-      <button className="action" disabled={busy} onClick={()=>save({...roster,rows:regularServices(team,month)},'Calendário criado. Toque nas datas para preencher os postos.')}>Criar cultos do mês</button>
-      {failure&&<p role="alert">{failure}</p>}
-    </Modal>}
+    {edit?.kind==='image'&&<PrivateExport portaRules={rules?.porta} roster={edit.original?original:roster} original={edit.original} close={close}/>}
+    {edit?.kind==='calendar'&&<RotationPreview roster={roster} rules={rules} previous={previous} close={close} busy={busy} failure={failure}
+      save={result=>{void persist(result,'Escala salva em rascunho. Confira os avisos antes de compartilhar.').then(()=>show('Escala')).catch(()=>undefined)}}/>}
     {edit?.kind==='reserve'&&<Modal title="Reserva do mês" onClose={close}>
       <label className="field">Responsável ou dupla<input maxLength={100} value={reserve} onChange={e=>setReserve(e.target.value)}/></label>
       <button className="action" disabled={busy} onClick={()=>save({...roster,reserve:reserve.trim()},'Reserva salva.')}>Salvar reserva</button>
@@ -187,10 +228,17 @@ export default function PrivatePanel(){
   const [team,choose]=useState<Team>('som')
   const [month,setMonth]=useState(january)
   const [originals,set]=useState<Originals>()
+  const [rules,setRules]=useState<RotationRules>()
+  const [rulesFailed,setRulesFailed]=useState(false)
   const [busy,setBusy]=useState(false)
   const [error,fail]=useState(false)
   useEffect(()=>{
     const controller=new AbortController()
+    fetch('/api/rotations',{signal:controller.signal,cache:'no-store'}).then(async r=>{
+      if(!r.ok)throw Error()
+      const config=await r.json()
+      if(!controller.signal.aborted)setRules(config)
+    }).catch(()=>{if(!controller.signal.aborted)setRulesFailed(true)})
     fetch('/api/base',{signal:controller.signal,cache:'no-store'}).then(async r=>{
       if(!r.ok)throw Error()
       const result:Originals=await r.json()
@@ -204,9 +252,10 @@ export default function PrivatePanel(){
     <div className="jp-inner">
       <div><small className="eyebrow">Jardim Presidente</small><h2>Minhas escalas</h2></div>
       {error?<Retry text="Não foi possível abrir as escalas. Confira se você entrou com a conta proprietária."/> : !originals?<p role="status">Abrindo janeiro…</p>:<>
-        <nav aria-label="Escolher equipe" className="jp-teams">{teams.map(t=><button key={t} disabled={busy} aria-pressed={team===t} onClick={()=>choose(t)}>{teamNames[t]}</button>)}</nav>
+        <nav aria-label="Escolher equipe" className="jp-teams">{panelTeams.map(t=><button key={t} disabled={busy} aria-pressed={team===t} onClick={()=>choose(t)}>{teamNames[t]}</button>)}</nav>
         <Period month={month+'-01'} set={value=>setMonth(value.slice(0,7))} disabled={busy}/>
-        <Board key={team+month} month={month} original={originals[team]} busy={busy} setBusy={setBusy}/>
+        {rulesFailed&&team!=='organistas'&&month>january&&<Retry text="Não foi possível carregar as regras de rodízio. Sua escala continua disponível para edição manual."/>}
+        <Board key={team+month} month={month} rules={rules} original={team==='organistas'?organBase:originals[team]} busy={busy} setBusy={setBusy}/>
       </>}
       <footer>Horário de Goiânia · Edições privadas, sem envio automático.</footer>
     </div>

@@ -1,12 +1,13 @@
+import type { PortaRule } from '@/lib/autoPorta'
 import { useEffect, useState } from 'react'
 import { Download, Share2 } from 'lucide-react'
 import { Modal } from './Shared'
-import { teamNames } from '@/types/model'
+import { panelNames as teamNames } from '@/types/draft'
 import { label } from '@/lib/logic'
 import { draftPng } from '@/lib/draftPng'
 import type { Roster } from '@/types/draft'
 
-export default function PrivateExport({roster,original,close}:{roster:Roster;original:boolean;close:()=>void}) {
+export default function PrivateExport({roster,original,close,portaRules}:{portaRules?:PortaRule[];roster:Roster;original:boolean;close:()=>void}) {
   const [image,setImage]=useState<{file:File;url:string}>()
   const [message,setMessage]=useState('')
   const [failed,fail]=useState(false)
@@ -18,7 +19,7 @@ export default function PrivateExport({roster,original,close}:{roster:Roster;ori
         const response=await fetch('/api/image/'+roster.team,{cache:'no-store'})
         if(!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw Error()
         blob=await response.blob()
-      }else blob=await draftPng(roster)
+      }else blob=await draftPng(roster,portaRules)
       if(!active)return
       const file=new File([blob],'Escala-'+roster.team+'-'+roster.month+(original?'':'-previa')+'.png',{type:'image/png'})
       url=URL.createObjectURL(file)
@@ -26,7 +27,7 @@ export default function PrivateExport({roster,original,close}:{roster:Roster;ori
     }
     prepare().catch(()=>{if(active)fail(true)})
     return ()=>{active=false;if(url)URL.revokeObjectURL(url)}
-  },[roster,original])
+  },[roster,original,portaRules])
   const title=teamNames[roster.team]+' · '+label(roster.month+'-01')
   async function share(){
     if(!image)return

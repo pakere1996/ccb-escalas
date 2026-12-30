@@ -1,6 +1,7 @@
 import { daysOf } from './calendar.ts'
 import { isSunday, RJM, RJM_TIME, serviceKey } from './services.ts'
-import type { Team } from '../types/model.ts'
+import { datesForRule } from './dyad.ts'
+import type { PanelTeam as Team } from '../types/draft.ts'
 import type { ServiceRow, Restriction, Roster, Slot } from '../types/draft.ts'
 
 export const serviceOrder = (a: ServiceRow, b: ServiceRow) =>
@@ -26,7 +27,7 @@ export function isBlocked(row: ServiceRow, slot: Slot, blocks: Restriction[]): b
 }
 
 export function newService(team: Team, date: string, extra = false): ServiceRow {
-  const jobs = team === 'som' ? ['Oficial'] : team === 'porta' ? ['Principal', 'Lateral']
+  const jobs = team === 'organistas' ? ['Organista'] : team === 'porteiros' && extra ? ['Pátio', 'Pátio'] : team === 'som' ? ['Oficial'] : team === 'porta' ? ['Principal', 'Lateral']
     : ['Central', 'Lateral/banheiro', 'Pátio', 'Pátio']
   if (!extra && team === 'porteiros' && (isSunday(date) || new Date(date + 'T00:00:00Z').getUTCDay() === 4)) jobs.push('Pátio')
   return {
@@ -38,15 +39,41 @@ export function newService(team: Team, date: string, extra = false): ServiceRow 
 export function sundayMeeting(team: Team, date: string): ServiceRow {
   return {
     id: 'rjm-' + date, date, service: RJM, time: RJM_TIME,
-    slots: team === 'porteiros' ? [] : [{ post: RJM, name: '' }],
+    slots: team === 'porteiros' ? [] : [{ post: team === 'organistas' ? 'Organista' : RJM, name: '' }],
   }
 }
 
-export function regularServices(team: Team, month: string) {
-  return daysOf(month + '-01').flatMap(date => {
-    if (isSunday(date)) return [sundayMeeting(team, date), newService(team, date)]
-    return [1, 4].includes(new Date(date + 'T00:00:00Z').getUTCDay()) ? [newService(team, date)] : []
-  })
+export const rehearsal = 'Ensaio local + culto'
+export const meeting = 'Reunião de encarregados'
+
+export function firstSaturday(month: string) {
+  return datesForRule(month + '-01', { dia_semana: 6, ordinal: 1 })[0]
+}
+
+export function regularServices(team: Team, month: string, organServices: string[] = []): ServiceRow[] {
+  const firstSunday = datesForRule(month + '-01', { dia_semana: 0, ordinal: 1 })[0]
+  const saturday = firstSaturday(month)
+  const include = (service: string) => team !== 'organistas' || organServices.includes(service)
+  const rows: ServiceRow[] = []
+  for (const date of daysOf(month + '-01')) {
+    if (date === saturday && team !== 'porta' && include(meeting)) {
+      const row = newService(team, date)
+      if (team === 'porteiros') row.slots = [{ post: 'Pátio', name: '' }, { post: 'Pátio', name: '' }]
+      rows.push({ ...row, service: meeting, time: '14:00' })
+    }
+    if (isSunday(date) && include(RJM)) rows.push(sundayMeeting(team, date))
+    if (team === 'organistas' && date === firstSunday && include('Ensaio local')) {
+      rows.push({ ...newService(team, date), service: 'Ensaio local', time: '17:00' })
+    }
+    if (![0, 1, 4].includes(new Date(date + 'T00:00:00Z').getUTCDay()) || !include('Culto')) continue
+    const row = newService(team, date)
+    if (date === firstSunday && team !== 'organistas') {
+      row.service = rehearsal
+      row.time = '17:00 / 19:30'
+    }
+    rows.push(row)
+  }
+  return rows
 }
 
 // Separate the old R.J.M. column on read. Never write to the imported source.

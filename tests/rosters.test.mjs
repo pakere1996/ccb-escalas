@@ -3,25 +3,27 @@ import assert from 'node:assert/strict'
 import { assignmentLabel, RJM, serviceKey, serviceLabel } from '../src/lib/services.ts'
 import { draftWarnings, isBlocked, normalizeRoster, regularServices } from '../src/lib/draft.ts'
 
-test('calendário manual separa postos, domingos e reforço e não transfere nomes ou especiais', () => {
+test('calendário separa serviços regulares, reunião, ensaio e reforços sem transferir nomes', () => {
   const som=regularServices('som','2027-01')
   const porta=regularServices('porta','2027-01')
   const porteiros=regularServices('porteiros','2027-01')
   for (const rows of [som,porta,porteiros]) {
-    assert.equal(rows.length,18)
+    assert.equal(rows.length,rows===porta?18:19)
     const meetings=rows.filter(r=>r.service===RJM)
     assert.deepEqual(meetings.map(r=>r.date.slice(-2)),['03','10','17','24','31'])
     assert.ok(meetings.every(r=>r.time==='10:00'))
     assert.ok(rows.filter(r=>r.service==='Culto').every(r=>r.time==='19:30'))
   }
-  assert.equal(som[0].date,'2027-01-03')
-  assert.deepEqual(som[0].slots.map(s=>s.post),[RJM])
-  assert.deepEqual(som[1].slots.map(s=>s.post),['Oficial'])
+  assert.equal(som[0].date,'2027-01-02')
+  assert.equal(som[0].service,'Reunião de encarregados')
+  assert.equal(som[1].date,'2027-01-03')
+  assert.deepEqual(som[1].slots.map(s=>s.post),[RJM])
+  assert.deepEqual(som[2].slots.map(s=>s.post),['Oficial'])
   assert.deepEqual(porta[0].slots.map(s=>s.post),[RJM])
   assert.deepEqual(porta[1].slots.map(s=>s.post),['Principal','Lateral'])
-  assert.deepEqual(porteiros.slice(0,4).map(r=>r.slots.length),[0,5,4,5])
+  assert.deepEqual(porteiros.slice(1,5).map(r=>r.slots.length),[0,5,4,5])
   assert.ok([...som,...porta,...porteiros].every(r=>r.slots.every(s=>s.name==='')))
-  assert.equal(regularServices('som','2027-02').length,16)
+  assert.equal(regularServices('som','2027-02').length,17)
 })
 
 test('o aviso distingue o horário do ensaio, o do culto e o da R.J.M. às 10h',()=>{
@@ -101,7 +103,7 @@ test('a dupla mensal não infla a contagem e remover uma reunião do rascunho n�
 })
 
 test('som sinaliza a mesma irmã na R.J.M. e no culto da noite',()=>{
-  const [a,b]=regularServices('som','2027-01')
+  const [a,b]=regularServices('som','2027-01').filter(r=>r.date==='2027-01-03')
   a.slots[0].name=b.slots[0].name='Exemplo A'
   const roster={team:'som',rows:[a,b],blocks:[]}
   for (const row of roster.rows) assert.match(draftWarnings(roster,row).join(),/mesma irmã/)

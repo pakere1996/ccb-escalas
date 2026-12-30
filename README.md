@@ -37,7 +37,16 @@ No painel, escolha uma equipe e o mês. Toque no serviço para editar os postos 
 
 A Reunião de Jovens e Menores (R.J.M.) ocorre aos domingos às 10h em Goiânia. O calendário separa a reunião do culto das 19h30. Ao abrir a base de janeiro ou um rascunho antigo, o painel separa os postos de R.J.M. e padroniza os nomes dos serviços. Nos Porteiros, a dupla mensal é uma referência e não acrescenta designações individuais. A leitura não grava alterações.
 
-O botão principal gera a prévia do aplicativo com os nomes padronizados. A imagem original do Excel continua disponível em janeiro por um botão separado. Nos aparelhos com compartilhamento de arquivos, o botão abre o seletor do sistema. Nos demais, baixe a imagem e anexe-a manualmente. A imagem não contém indisponibilidades.
+### Geração automática no painel privado
+
+Selecione uma equipe e um mês a partir de fevereiro de 2027. **Gerar escala automática** cria uma proposta com os postos, a partir da configuração privada de rodízio, da escala anterior e das indisponibilidades registradas na equipe e no mês. **Completar escala** conserva os nomes preenchidos. É possível completar só as vagas ou incluir os serviços regulares que faltarem. Para uma agenda já adaptada, desmarque a inclusão de serviços ausentes. Só **Salvar escala em rascunho** grava o resultado.
+
+- O primeiro sábado inclui a reunião de encarregados às 14h para Som e Porteiros. O primeiro domingo inclui o ensaio local às 17h no bloco do culto das 19h30. A reunião da manhã permanece separada. A Porta identifica a responsável pelo ensaio entre as titulares do bloco.
+- Cada equipe tem seu próprio método de distribuição. A busca considera alternativas e pode deixar vagas com avisos. Confira os avisos e as exceções do mês antes de compartilhar. Uma restrição cadastrada depois da geração não desloca alguém que já estava escalado.
+- Organistas é um cadastro independente no painel privado. Em **Equipe**, selecione os serviços atendidos e insira os nomes na ordem de rodízio. O gerador sugere uma pessoa por serviço, com ordem independente para cada tipo. O próximo mês sem rascunho pode aproveitar a lista salva no mês imediatamente anterior. A lista antiga e suas regras ainda precisam de confirmação.
+- O adaptador de hospedagem guarda as regras de referência separadamente em armazenamento restrito. O acesso do serviço de carga é feito pela autenticação da hospedagem e a criação é condicional. Preserve esse objeto, os rascunhos e os originais ao atualizar. Dados pessoais, parâmetros reais das equipes e credenciais devem permanecer fora do Git.
+
+A ação de baixar PNG gera a prévia do aplicativo com os nomes padronizados. A imagem original do Excel continua disponível em janeiro por um botão separado. Nos aparelhos com compartilhamento de arquivos, o botão abre o seletor do sistema. Nos demais, baixe a imagem e anexe-a manualmente. A imagem não contém indisponibilidades.
 
 ## Fluxos para conferir
 

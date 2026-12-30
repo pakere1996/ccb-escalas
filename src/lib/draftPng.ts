@@ -1,10 +1,11 @@
+import { rehearsalOwner, type PortaRule } from './autoPorta'
 import { serviceLabel, RJM } from './services'
 import { usesMonthlyPair, serviceOrder } from './draft'
 import type { Roster, ServiceRow } from '../types/draft'
 import { isDate } from './calendar'
 import { label, shortDays } from './logic'
 
-const titles = { som: 'Escala do Som', porta: 'Escala das Irmãs da Porta', porteiros: 'Escala dos Porteiros' }
+const titles = { organistas: 'Escala das Organistas', som: 'Escala do Som', porta: 'Escala das Irmãs da Porta', porteiros: 'Escala dos Porteiros' }
 const navy = '#033D60', ink = '#201E1E', muted = '#49656C', mint = '#98CDBD'
 const width = 1080, left = 165, right = width - 36
 const font = (size: number, bold = false) =>
@@ -43,7 +44,7 @@ function lines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
 }
 
 // Draw only the assignments. Never serialize the roster, member list or restrictions.
-export async function draftPng(roster: Roster): Promise<Blob> {
+export async function draftPng(roster: Roster, portaRules: PortaRule[] = []): Promise<Blob> {
   if (!roster.rows.length) throw new Error('Inclua pelo menos um serviço antes de gerar a imagem.')
   if (!isDate(roster.month + '-01') || roster.rows.some(r => !isDate(r.date) || !r.date.startsWith(roster.month + '-')))
     throw new Error('Confira as datas dos serviços e o mês da escala.')
@@ -60,6 +61,9 @@ export async function draftPng(roster: Roster): Promise<Blob> {
       const names = grouped.get(post) ?? []
       names.push(slot.name.trim() || 'A definir')
       grouped.set(post, names)
+    }
+    if (roster.team === 'porta' && roster.generated && row.service === 'Ensaio local + culto') {
+      grouped.set('Ensaio', [rehearsalOwner(row,portaRules,roster.blocks) || 'A confirmar'])
     }
     if (usesMonthlyPair(roster.team, row)) grouped.set('Dupla do mês', [reserve || 'A definir'])
     if (!grouped.size) grouped.set('Posto', ['A definir'])

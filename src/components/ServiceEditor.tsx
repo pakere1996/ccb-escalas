@@ -7,7 +7,8 @@ import { isSunday, RJM, RJM_DESCRIPTION, RJM_TIME, serviceKey, serviceLabel } fr
 import { fmt, label } from '@/lib/logic'
 import { posts } from '@/lib/reference'
 import type { Roster, ServiceRow } from '@/types/draft'
-import { services, teamNames } from '@/types/model'
+import { services } from '@/types/model'
+import { panelNames as teamNames } from '@/types/draft'
 
 type Props = {
   roster: Roster
@@ -29,7 +30,7 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
   const editing = roster.rows.some(r => r.id === initial.id)
   const locked = busy || pending
   const days = daysOf(roster.month + '-01')
-  const options = posts[roster.team].filter(post => meeting || post !== RJM)
+  const options = roster.team === 'organistas' ? ['Organista'] : posts[roster.team].filter(post => meeting || post !== RJM)
   const patch = (changes: Partial<ServiceRow>) => setRow(old => ({ ...old, ...changes }))
   function changeService(next: string) {
     const nextKey = serviceKey(next)

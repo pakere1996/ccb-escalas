@@ -9,7 +9,10 @@
 .jp h2 {font-size:1.22rem}
 .jp-inner>div:first-child h2 {font-size:1.6rem;letter-spacing:-.04em}
 .jp-teams,.jp-sections {display:flex;gap:4px;flex-wrap:wrap}
-.jp-teams {background:white;border:1px solid #CDD4DC;border-radius:14px;padding:4px}
+.jp-plan {display:grid;gap:10px}
+.jp-plan>div {display:grid;gap:4px;border-left:4px solid #98cdbd;padding:10px;background:#f0f4f7;border-radius:6px}
+.jp-plan strong {color:#033D60}
+.jp-teams {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:white;border:1px solid #CDD4DC;border-radius:14px;padding:4px}
 .jp-teams button,.jp-sections button {flex:1 0 auto;color:#49656C;padding:9px 6px;min-height:44px;font-size:.89rem;max-width:100%;font-weight:600}
 .jp-teams button[aria-pressed=true] {background:#033D60;color:white;border-radius:10px}
 .jp-sections {border-bottom:1px solid #CDD4DC}
@@ -43,6 +46,7 @@
 .jp-reserve svg {grid-column:2;grid-row:1}
 .jp footer {font-size:.87rem;color:#49656c;text-align:center;padding-top:15px}
 @media(max-width:540px) {
+ .jp-teams {grid-template-columns:repeat(2,minmax(0,1fr))}
  .jp-quick button {flex-direction:column}
  .jp-inner {padding-inline:12px}
  .jp-overview {padding:16px;gap:13px}
