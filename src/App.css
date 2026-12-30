@@ -69,6 +69,12 @@
   .line > button { min-height:44px; }
   .split>*, .line>*,.stack>*,.sandbox>* { min-width:0; overflow-wrap:anywhere; }
   .grid2 { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:18px; align-items:start; }
+  .test-profiles {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    gap:8px; padding:10px 12px; color:#033D60; background:var(--navy-pale);
+    border-radius:12px; font-size:.875rem;
+  }
+  .test-profiles select {width:min(100%,20rem); min-height:44px; color:#033D60; font-size:1rem}
   .sandbox { font-size:.86rem; background:var(--warning-pale); color:#201E1E; padding:7px 13px; border-radius:12px; font-weight:600; }
   .sandbox select { max-width:100%; background:#FFFFFF; border-color:#49656C; font-size:.88rem; padding:5px 8px; min-height:34px; }
   .page-head { padding:28px 0; gap:18px; }

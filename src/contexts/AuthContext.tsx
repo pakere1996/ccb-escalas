@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { demo, supabase } from '@/lib/supabase'
+import { demo, demoAccount, supabase } from '@/lib/supabase'
 
 export function useSession(){
-  const [userId,setUserId]=useState<string|null|undefined>(demo ? 'demo-0' : undefined)
+  const [userId,setUserId]=useState<string|null|undefined>(demo ? demoAccount : undefined)
   const [problem,setProblem]=useState(false)
   useEffect(()=>{
     if (!supabase) { if(!demo) setUserId(null); return }

@@ -20,7 +20,14 @@ function legacyAnon(value: string) {
   }
 }
 
-export function publicProject(env: Settings) {
+export function publicProject(env: Settings, mode = 'production') {
+  if (mode === 'teste-celular' || mode === 'painel-privado') {
+    if (Object.entries(env).some(([name,value]) =>
+      (name.startsWith('VITE_SUPABASE_') || name === 'VITE_CCB_ORG_ID') && String(value ?? '').trim())) {
+      throw Error('Remova a configuração do Supabase antes de gerar o teste no celular.')
+    }
+    return null
+  }
   const raw = env.VITE_SUPABASE_URL?.trim()
   const publicKey = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
   const legacy = env.VITE_SUPABASE_ANON_KEY?.trim()

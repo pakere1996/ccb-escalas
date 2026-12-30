@@ -1,14 +1,17 @@
 import { Component, lazy, Suspense, type ReactNode } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Providers } from '@/components/Providers'
 import { useSession } from '@/contexts/AuthContext'
 import { ConnectionContext, useWorkspace } from '@/hooks/useSupabase'
+import { Brand } from '@/components/Shared'
+import { mobileDemo } from '@/lib/supabase'
 import Login from '@/pages/Login'
 import Index from '@/pages/Index'
 
 import Dashboard from '@/pages/Dashboard'
 import NotFound from '@/pages/NotFound'
 
+const Router = mobileDemo ? HashRouter : BrowserRouter
 const MySchedule = lazy(() => import('@/pages/MySchedule'))
 const Common = lazy(() => import('@/pages/Common'))
 const Admin = lazy(() => import('@/pages/Admin'))
@@ -32,6 +35,19 @@ class PageBoundary extends Component<{children:ReactNode}> {
 type Session = ReturnType<typeof useSession>
 function Workspace({session}:{session:Session}){
   const {workspace,problem,busy,save,connection}=useWorkspace(session.userId!)
+  if (mobileDemo && !workspace) return <main className="login">
+    <div className="panel stack max-w-sm text-center">
+      <Brand/>
+      <h1>CCB Escalas</h1>
+      {problem ? <>
+        <p role="alert">Não foi possível abrir o teste. Confira a conexão e tente novamente em um navegador atualizado.</p>
+        <button className="action" onClick={()=>window.location.reload()}>Reabrir teste</button>
+      </> : <>
+        <p role="status" className="font-semibold text-primary">Preparando a agenda de teste…</p>
+        <p className="muted">Na primeira abertura, o celular baixa os exemplos. Isso pode levar alguns segundos.</p>
+      </>}
+    </div>
+  </main>
   if(!workspace&&problem) return <div className="login"><div className="panel stack">
     <h1>Acesso indisponível</h1><p role="alert">{problem}</p>
     <button className="action" disabled={connection.refreshing} onClick={()=>connection.refetch()}>{connection.refreshing?'Atualizando…':'Tentar novamente'}</button>
@@ -62,8 +78,8 @@ function Workspace({session}:{session:Session}){
 export default function App(){
   const session=useSession()
   if(session.userId===undefined)return <div className="login">Carregando…</div>
-  return <BrowserRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}>
+  return <Router future={{v7_startTransition:true,v7_relativeSplatPath:true}}>
     {session.problem&&<p role="alert">Falha ao sair. Verifique a conexão e tente novamente.</p>}
     {session.userId?<Providers key={session.userId}><Workspace session={session}/></Providers>:<Login start={session.setUserId}/>}
-  </BrowserRouter>
+  </Router>
 }

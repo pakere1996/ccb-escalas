@@ -97,7 +97,7 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
 
 export default function ReferencePanel(props: Props) {
   const { me, month, team, flags, gaps, snapshot } = props
-  return <section className="panel stack" id="conflitos">
+  return <section className="panel stack" id="conflitos" tabIndex={-1}>
     <div className="split">
       <h2>Conferência com a escala</h2>
       <span className="badge">{snapshot ? snapshot.assignments.length + ' designações' : 'Escala não verificada'}</span>

@@ -5,7 +5,8 @@ import path from "path";
 import { publicProject } from "./src/lib/publicProject";
 import { fileURLToPath } from "node:url";
 
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => ({
+  publicDir: mode === 'teste-celular' || mode === 'painel-privado' ? false : 'public',
   server: {
     host: "127.0.0.1",
     port: 8080,
@@ -19,7 +20,16 @@ export default defineConfig(() => ({
       name: "ccb-public-config",
       configResolved({ env }) {
         // Stop before serving or bundling client code with a privileged key.
-        publicProject(env)
+        publicProject(env, mode)
+      },
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html) {
+          if (mode !== 'teste-celular' && mode !== 'painel-privado') return html
+          if (mode === 'painel-privado') html = html.replace('/src/main.tsx','/src/private.tsx')
+          return html.replace('<title>CCB Escalas</title>',
+            '<meta name="robots" content="noindex,nofollow" /><title>CCB Escalas · Jardim Presidente</title>')
+        },
       },
     },
     dyadComponentTagger(), react(),

@@ -3,7 +3,7 @@ import { House, CalendarDays,ArrowLeftRight,CalendarPlus2,ChartNoAxesCombined,Co
 import { Link,NavLink,useNavigate,useLocation } from 'react-router-dom'
 import { Content } from '@radix-ui/react-dialog'
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { demo } from '@/lib/supabase'
+import { demo, mobileDemo } from '@/lib/supabase'
 import { addMonth,today } from '@/lib/calendar'
 import { canManage,current,monthOf } from '@/lib/logic'
 import { teamNames,teams,type ScreenProps,type Workspace,type Team,type Save } from '@/types/model'
@@ -17,7 +17,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
   // A shortcut into a published month must not change the member's collection month.
   const [exchange,setExchange]=useState<{team:Team;month:string;slotId?:string}>()
   const [open,setOpen]=useState(false)
-  const [accounts,setAccounts]=useState<{id:string;name:string}[]>([])
+  const [accounts,setAccounts]=useState<{id:string;name:string;shortName:string}[]>([])
   const {pathname,hash,key}=useLocation()
   const [largeText]=useState(()=>import.meta.env.DEV && demo && new URLSearchParams(window.location.search).get('texto')==='200')
   const schedule=pathname==='/escala'?exchange:undefined
@@ -28,7 +28,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
   useEffect(()=>{
     if(lastKey.current===key && !hash) return
     lastKey.current=key
-    const target = hash==='#datas' ? document.getElementById('datas') : null
+    const target = hash==='#datas'||hash==='#conflitos' ? document.getElementById(hash.slice(1)) : null
     if(target) {
       target.focus({preventScroll:true})
       target.scrollIntoView({block:'start'})
@@ -44,7 +44,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
     return ()=>wide.removeEventListener('change',close)
   },[])
   const navigate=useNavigate()
-  useEffect(()=>{if(import.meta.env.DEV&&demo)import('@/lib/demo').then(m=>setAccounts(m.accounts))},[])
+  useEffect(()=>{if((import.meta.env.DEV || import.meta.env.MODE==='teste-celular') && demo)import('@/lib/demo').then(m=>setAccounts(m.accounts))},[])
   const mine=teams.filter(t=>data.memberships.some(m=>m.person_id===me.id&&m.team===t&&current(m)))
   const managed=teams.filter(t=>canManage(data,me,t))
   const extras=managed.length>0||data.grades.some(g=>g.person_id===me.id&&g.active)||data.reports.some(r=>r.person_id===me.id)
@@ -123,9 +123,11 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
     </header>
     <aside className="nav-panel">{menu}</aside>
     <main>
-      {import.meta.env.DEV&&demo&&<div className="sandbox"><span>Simulação local · dados fictícios</span>
+      {(import.meta.env.DEV || import.meta.env.MODE==='teste-celular') && demo&&<div className={mobileDemo?'test-profiles':'sandbox'}>
+        {mobileDemo ? <p><strong>Teste com dados fictícios</strong> · Recarregar reinicia o teste.</p>
+          : <span>Simulação local · dados fictícios</span>}
         <select aria-label="Alternar usuário de teste" disabled={busy} value={userId} onChange={e=>{switchDemo(e.target.value);navigate('/',{replace:true})}}>
-          {accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          {accounts.map(a=><option key={a.id} value={a.id}>{mobileDemo ? a.shortName : a.name}</option>)}</select>
       </div>}
       <div className="split page-head">
         <div><small className="eyebrow">{org}</small>

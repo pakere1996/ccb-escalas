@@ -27,7 +27,7 @@ export default function Common({ me, org, month }: ScreenProps) {
   const [weekday, setWeekday] = useState(0)
   const [ordinal, setOrdinal] = useState(0)
   if (!me.active || !me.admin) return null
-  const data = reference ?? (import.meta.env.DEV && demo ? example(org, me.org_id) : null)
+  const data = reference ?? ((import.meta.env.DEV || import.meta.env.MODE==='teste-celular') && demo ? example(org, me.org_id) : null)
   const dates = data ? serviceDates(month, data) : []
   const projected = datesForRule(month, { dia_semana: weekday, ordinal: ordinal || null })
   async function load(file: File) {

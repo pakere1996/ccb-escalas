@@ -38,7 +38,7 @@ export function useExchange({ me, team, month }: ScreenProps) {
   const [message,setMessage] = useState('')
   const lock = useRef(false)
   async function request(action: Action, input: Input) {
-    if (import.meta.env.DEV && demo) {
+    if ((import.meta.env.DEV || import.meta.env.MODE==='teste-celular') && demo) {
       const { exchangeDemo } = await import('@/lib/demo')
       return agendaSchema.parse(await exchangeDemo(me.user_id!, me.org_id, team, month, action, input))
     }

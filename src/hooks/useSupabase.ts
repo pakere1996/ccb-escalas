@@ -38,7 +38,7 @@ async function rows(table:Table,org:string,signal:AbortSignal) {
 }
 
 async function load(user:string,signal:AbortSignal, previous?:Person):Promise<Workspace> {
-  if(import.meta.env.DEV&&demo) return (await import('@/lib/demo')).readDemo(user)
+  if((import.meta.env.DEV || import.meta.env.MODE==='teste-celular') && demo) return (await import('@/lib/demo')).readDemo(user)
   let peopleQuery=supabase!.from('ccb_people').select('*').eq('user_id',user).eq('active',true)
   if(orgId) peopleQuery=peopleQuery.eq('org_id',orgId)
   const {data:me,error,status}=await peopleQuery.abortSignal(signal).single<Person>()
@@ -55,7 +55,7 @@ async function load(user:string,signal:AbortSignal, previous?:Person):Promise<Wo
 }
 async function write(user:string,c:Command,signal:AbortSignal) {
   const op=mutation(c)
-  if(import.meta.env.DEV&&demo) return (await import('@/lib/demo')).writeDemo(user,op)
+  if((import.meta.env.DEV || import.meta.env.MODE==='teste-celular') && demo) return (await import('@/lib/demo')).writeDemo(user,op)
   const table=supabase!.from('ccb_'+op.table)
   const query=op.kind==='insert'?table.insert(op.payload):op.kind==='upsert'?
     table.upsert(op.payload,{onConflict:op.conflict}):

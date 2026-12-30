@@ -17,9 +17,25 @@ pnpm dev
 2. Confira o aviso **Simulação local · dados fictícios**. Se tiver saído da conta, clique em **Abrir demonstração local**. Se a tela pedir e-mail, confira as variáveis de ambiente e reinicie o servidor.
 3. Use o seletor no topo da página para alternar entre contas fictícias. Faça os testes na mesma aba. Recarregar a página apaga as alterações da simulação.
 
-A demonstração funciona somente no servidor de desenvolvimento em endereço de loopback. O banco roda em memória no navegador com PGlite. Use apenas dados fictícios, inclusive nos arquivos de teste.
+A demonstração automática de desenvolvimento só funciona em endereço de loopback. O banco roda em memória no navegador com PGlite. Use apenas dados fictícios, inclusive nos arquivos de teste.
 
 Para conectar uma instalação de testes, siga a [conferência antes da homologação](supabase/README.md#conferência-antes-da-homologação). O diagnóstico inicial lê somente a estrutura do banco.
+
+### Teste móvel fictício e painel privado
+
+O projeto tem três compilações com finalidades distintas.
+
+- `pnpm build` gera a interface das equipes com a configuração do Supabase. Não contém o banco fictício ou o painel privado.
+- `pnpm build:teste` e `pnpm preview:teste` geram e exibem uma simulação isolada em `dist-mobile`. As três equipes têm exemplos parciais publicados e uma conta recebe uma proposta de troca. Os dados são descartados ao recarregar. Não use cadastros reais nessa simulação.
+- `pnpm build:painel` gera o cliente de gestão individual em `dist-private`. Ele requer o adaptador privado de `tools/private`. A edição não altera o Excel nem envia mensagens ou convites. Os dois modos de teste e gestão recusam configuração do Supabase.
+
+O painel exige hospedagem restrita a uma única conta do proprietário no Sites, com autenticação do serviço gerenciada pela plataforma e armazenamento de arquivos R2 no vínculo `BUCKET`. A leitura depende dessa proteção em todas as rotas. Nunca publique esse adaptador em domínio aberto ou ambiente multiusuário. Mantenha credenciais, arquivos de carga e dados reais fora do Git, dos artefatos compilados e dos logs.
+
+O projeto privado executa o build do painel e depois `node tools/private/build.mjs` em seu checkout com o manifesto do Sites. A referência inicial de janeiro de 2027 e os PNGs são arquivos privados e separados do código. A atualização do software deve preservar esses arquivos. Os rascunhos ficam em documentos por equipe e mês. A gravação usa a versão anterior para detectar mudanças concorrentes. Em caso de divergência, reabra e confira a versão antes de aplicar a mudança.
+
+No painel, escolha uma equipe e o mês. Toque no serviço para editar os postos ou use **Culto extra**. Registre as ausências em **Indisponibilidade**. Um mês vazio pode começar com os dias regulares e os postos em branco. Confira a agenda, as vagas e as regras próprias de cada equipe. O preenchimento dos nomes é manual. O painel avisa sobre vagas, nomes repetidos e possíveis conflitos, sem certificar as regras de rodízio.
+
+A imagem original continua disponível em janeiro. Se houver mudanças na escala, o PNG do rascunho fica identificado como prévia do aplicativo. Nos aparelhos com compartilhamento de arquivos, o botão abre o seletor do sistema. Nos demais, baixe a imagem e anexe-a manualmente. A imagem não contém indisponibilidades.
 
 ## Fluxos para conferir
 

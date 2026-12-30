@@ -1,10 +1,10 @@
-// Imported only by Vite's loopback development mode, without Supabase credentials.
+// Used by the local demo and the isolated phone preview, without Supabase credentials.
 // This database is destroyed on refresh. All accounts and assignments are fictitious.
 import { PGlite, type Transaction } from '@electric-sql/pglite'
 import exchangeMigration from '../../supabase/migrations/20261230000100_ccb_trocas.sql?raw'
 import migration from '../../supabase/migrations/20261229000100_ccb_etapa1.sql?raw'
 import { tableKeys } from '@/types/database'
-import { type Data, type Workspace, teams } from '@/types/model'
+import { type Assignment, type Data, type Team, type Workspace, teams } from '@/types/model'
 import { addMonth } from './calendar'
 import { monthOf } from './logic'
 import { today } from './calendar'
@@ -17,7 +17,45 @@ const org=key(500)
 const person=(i:number)=>key(i+100)
 const member=(i:number)=>key(i+200)
 const grade=(i:number)=>key(i+300)
-export const accounts=names.map((name,i)=>({name:name+' · '+roles[i],id:'demo-'+i}))
+export const accounts=names.map((name,i)=>({
+  id:'demo-'+i, name:name+' · '+roles[i],
+  shortName:name.split(' ')[0]+' · '+(i===0?'Gestão do app':roles[i]),
+}))
+
+// Exercise the same publication and offer rules used by the application.
+async function prepareMobileDemo(pg: PGlite, month: string) {
+  const slot = (i: number, day: string, post: string): Assignment => ({
+    membership_id: member(i), date: month.slice(0, 8) + day, post, shift: 'night', service: 'Culto extra',
+  })
+  const examples: Record<Team, Assignment[]> = {
+    som: [slot(4, '19', 'Oficial'), slot(7, '26', 'Oficial')],
+    porta: [slot(6, '19', 'Principal')],
+    porteiros: [slot(5, '19', 'Central')],
+  }
+  await pg.transaction(async tx => {
+    await tx.exec('set local role authenticated')
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [key(0)])
+    for (const team of teams) {
+      const source = await tx.query<{input: object}>(`
+        insert into ccb_snapshots(org_id, team, month, version, assignments)
+        values ($1, $2, $3, 'Exemplo parcial', $4)
+        returning jsonb_build_object('snapshot_id', id, 'updated_at', updated_at) as input
+      `, [org, team, month, JSON.stringify(examples[team])])
+      await tx.query("select public.ccb_exchange($1,$2,$3,'publish',$4)", [
+        org, team, month, JSON.stringify(source.rows[0].input),
+      ])
+    }
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [key(7)])
+    const { rows } = await tx.query<{agenda: {revision: string; slots: {id: string; mine: boolean}[]}}>(
+      "select public.ccb_exchange($1,'som',$2,'read','{}') as agenda", [org, month],
+    )
+    const { revision, slots } = rows[0].agenda
+    await tx.query("select public.ccb_exchange($1,'som',$2,'offer',$3)", [org, month, JSON.stringify({
+      revision, from_slot: slots.find(s => s.mine)?.id, to_slot: slots.find(s => !s.mine)?.id,
+    })])
+  })
+}
+
 async function start(){
   const pg=new PGlite()
   await pg.exec("create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to authenticated;")
@@ -37,7 +75,8 @@ async function start(){
   const date=(day:string)=>month.slice(0,8)+day
   await pg.query("insert into ccb_blocks(org_id,membership_id,starts_on,ends_on,shift) values ($1,$2,$3,$4,'night')",[org,member(4),date('12'),date('14')])
   await pg.query("insert into ccb_confirmations(org_id,membership_id,month) values ($1,$2,$3)",[org,member(4),month])
-  await pg.query("insert into ccb_snapshots(org_id,team,month,version,assignments) values ($1,'som',$2,'Exemplo local',$3)",[org,month,JSON.stringify([
+  if (import.meta.env?.MODE === 'teste-celular') await prepareMobileDemo(pg, month)
+  else await pg.query("insert into ccb_snapshots(org_id,team,month,version,assignments) values ($1,'som',$2,'Exemplo local',$3)",[org,month,JSON.stringify([
     {membership_id:member(4),service:'Culto',date:date('12'),post:'Oficial',shift:'night'},
     {membership_id:member(4),service:'Culto',date:date('19'),post:'Oficial',shift:'night'},
     {membership_id:member(7),service:'Culto',date:date('26'),post:'Oficial',shift:'night'},

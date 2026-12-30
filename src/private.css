@@ -1,0 +1,63 @@
+.jp {min-height:100dvh;background:#f0f4f7;color:#201e1e;overflow-wrap:anywhere}
+.jp-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#033D60;color:white;padding:16px max(16px,calc((100vw - 740px)/2))}
+.jp-head strong {font-size:1.12rem}
+.jp-head span {display:inline-flex;align-items:center;font-size:.88rem;gap:6px}
+.jp-inner {max-width:772px;margin:auto;padding:22px 16px 48px;display:flex;flex-direction:column;gap:14px}
+.jp-inner>* {min-width:0}
+.jp .eyebrow {font-size:.77rem}
+.jp h2,.jp h3 {color:#033D60}
+.jp h2 {font-size:1.22rem}
+.jp-inner>div:first-child h2 {font-size:1.6rem;letter-spacing:-.04em}
+.jp-teams,.jp-sections {display:flex;gap:4px;flex-wrap:wrap}
+.jp-teams {background:white;border:1px solid #CDD4DC;border-radius:14px;padding:4px}
+.jp-teams button,.jp-sections button {flex:1 0 auto;color:#49656C;padding:9px 6px;min-height:44px;font-size:.89rem;max-width:100%;font-weight:600}
+.jp-teams button[aria-pressed=true] {background:#033D60;color:white;border-radius:10px}
+.jp-sections {border-bottom:1px solid #CDD4DC}
+.jp-sections button {border-bottom:3px solid transparent}
+.jp-sections button[aria-pressed=true] {color:#033D60;border-color:#033D60}
+.jp .period {width:100%;min-height:48px;background:white;border-color:#85979c;flex:auto}
+.jp .period label {font-size:1rem;color:#033D60}
+.jp-overview {background:#033d60;color:white;border-radius:20px;display:grid;gap:18px;padding:20px}
+.jp-overview h1 {color:white;font-size:1.4rem}
+.jp-status {color:#98cdbd;font-size:.87rem;font-weight:600}
+.jp-numbers {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.jp-numbers span {flex:1 0 auto;display:grid;font-size:.875rem;max-width:100%}
+.jp-numbers b {font-size:1.6rem;line-height:1.35}
+.jp-export,.jp-source,.jp-quick button,.jp-reserve {display:flex;gap:8px;align-items:center;justify-content:center;font-weight:600;border-radius:12px;min-height:48px;background:white;color:#033D60}
+.jp-source {color:white;background:transparent;text-decoration:underline}
+.jp-overview :focus-visible {outline-color:#FC6}
+.jp-quick {display:flex;flex-wrap:wrap;gap:10px}
+.jp-quick button {flex:1 0 auto;max-width:100%;min-height:65px;border:1px solid #CDD4DC;font-size:.9rem;padding:10px 7px;flex-wrap:wrap}
+.jp-days {display:grid;gap:12px}
+.jp-day,.jp-reserve {padding:17px;background:white;border-radius:16px;border:1px solid #cdd4dc;display:grid;text-align:left;gap:14px;align-items:start;color:#033D60}
+.jp-day {grid-template-columns:auto minmax(0,1fr) 18px}
+.jp-day time {display:grid;min-width:48px;justify-items:center;background:var(--navy-pale);font-size:.85rem;padding:6px;border-radius:10px}
+.jp-day time b {font-size:1.35rem;line-height:1.25}
+.jp-slot {display:grid;gap:5px;line-height:1.45;font-size:.95rem}
+.jp-slot strong {font-size:1.04rem}
+.jp-slot>.muted {margin-bottom:4px}
+.jp-post {color:#49656C;margin-right:4px;font-size:.9rem}
+.jp-issue {background:var(--warning-pale);color:#201e1e;padding:4px 8px;font-size:.87rem;border-radius:6px}
+.jp-reserve {grid-template-columns:minmax(0,1fr) auto;gap:7px;width:100%}
+.jp-reserve span {grid-column:1;font-weight:400}
+.jp-reserve svg {grid-column:2;grid-row:1}
+.jp footer {font-size:.87rem;color:#49656c;text-align:center;padding-top:15px}
+@media(max-width:540px) {
+ .jp-quick button {flex-direction:column}
+ .jp-inner {padding-inline:12px}
+ .jp-overview {padding:16px;gap:13px}
+ .jp-day {padding:14px;gap:10px}
+ .jp-sections button {padding-inline:3px}
+}
+@media(max-width:370px) {
+ .jp-quick {gap:6px}
+ .jp-quick button,.jp-numbers span {font-size:.82rem}
+ .jp-numbers {gap:7px}
+}
+@media(hover:hover) {
+ .jp-day:hover,.jp-quick button:hover,.jp-reserve:hover {border-color:#033D60}
+}
+@media(prefers-reduced-motion:no-preference) {
+ .jp button {transition:transform 115ms ease-out,background-color 140ms ease-out}
+ .jp button:active {transform:scale(.98)}
+}

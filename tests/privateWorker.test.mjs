@@ -1,0 +1,192 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { handleApi } from '../tools/private/worker.mjs'
+
+const origin = 'https://teste.invalid'
+const owner = { 'oai-authenticated-user-id': 'conta-ficticia' }
+const json = { 'Content-Type': 'application/json; charset=utf-8' }
+const initial = { ...json, 'X-CCB-Import': 'initial' }
+const editor = { ...owner, ...json, Origin: origin, 'X-CCB-Editor': '1' }
+const create = { ...editor, 'If-None-Match': '*' }
+const path = '/api/draft/som/2027-01'
+const teams = ['som', 'porta', 'porteiros']
+const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
+function roster(team = 'som', month = '2027-01') {
+  return {
+    team, month, people: ['Pessoa de teste'], reserve: '',
+    rows: [{
+      id: 'a', date: month + '-12', service: 'Serviço de teste', time: '17:00 / 19:30',
+      slots: [{ post: 'Posto de teste', name: '' }, { post: 'Segundo posto', name: 'Pessoa de teste' }],
+    }, {
+      id: 'b', date: month + '-20', service: 'Sem horário', time: '', slots: [],
+    }],
+    blocks: [{ id: 'c', name: 'Pessoa de teste', start: month + '-01', end: month + '-05', shift: 'night', service: '' }],
+  }
+}
+const base = () => Object.fromEntries(teams.map(team => [team, roster(team)]))
+
+function mock() {
+  const files = new Map()
+  let revision = 0
+  return {
+    files,
+    async get(key) {
+      const file = files.get(key)
+      if (!file) return null
+      return { ...file, body: file.body.slice() }
+    },
+    async put(key, bytes, { onlyIf, httpMetadata }) {
+      const previous = files.get(key)
+      if (onlyIf.etagDoesNotMatch === '*') {
+        if (previous) return null
+      } else if (!previous || onlyIf.etagMatches !== previous.etag) return null
+      const etag = 'revision-' + ++revision
+      const file = { etag, httpEtag: '"' + etag + '"', body: bytes.slice(), httpMetadata }
+      files.set(key, file)
+      return file
+    },
+  }
+}
+
+async function call(bucket, pathname, method = 'GET', headers = {}, data) {
+  const body = data === undefined || data instanceof Uint8Array || typeof data === 'string' ? data : JSON.stringify(data)
+  const request = new Request(origin + pathname, { method, headers, body })
+  const response = await handleApi(request, { BUCKET: bucket })
+  assert.match(response.headers.get('Cache-Control'), /no-store/)
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff')
+  assert.equal(response.headers.has('Access-Control-Allow-Origin'), false)
+  return response
+}
+
+test('a base inicial é imutável e fica separada dos rascunhos de cada equipe', async () => {
+  const bucket = mock()
+  assert.equal((await call(bucket, '/api/base')).status, 404)
+  const created = await call(bucket, '/api/import/base', 'POST', initial, base())
+  assert.equal(created.status, 200)
+  const changed = base()
+  changed.som.reserve = 'Alteração'
+  assert.equal((await call(bucket, '/api/import/base', 'POST', initial, changed)).status, 412)
+  assert.equal((await call(bucket, '/api/base', 'PUT', create, changed)).status, 405)
+  for (const headers of [owner, {}]) {
+    const result = await call(bucket, '/api/base', 'GET', headers)
+    assert.equal(result.status, 200)
+    assert.equal(result.headers.get('ETag'), created.headers.get('ETag'))
+    assert.equal(result.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(await result.json(), base())
+  }
+  assert.deepEqual([...bucket.files.keys()], ['base.json'])
+})
+
+test('o serviço pode importar uma vez cada PNG e fazer a leitura de volta', async () => {
+  const bucket = mock()
+  const headers = { ...initial, 'Content-Type': 'image/png' }
+  assert.equal((await call(bucket, '/api/import/som', 'POST', initial, picture)).status, 415)
+  assert.equal((await call(bucket, '/api/import/som', 'POST', headers, 'PNG')).status, 400)
+  for (const team of teams) {
+    const route = '/api/import/' + team
+    const created = await call(bucket, route, 'POST', headers, picture)
+    assert.equal(created.status, 200)
+    assert.equal((await call(bucket, route, 'POST', headers, picture)).status, 412)
+    const result = await call(bucket, '/api/image/' + team)
+    assert.equal(result.headers.get('Content-Type'), 'image/png')
+    assert.equal(result.headers.get('ETag'), created.headers.get('ETag'))
+    assert.deepEqual(Buffer.from(await result.arrayBuffer()), picture)
+  }
+})
+
+test('carga exige o serviço já autenticado pelo Dispatch e rejeita origens e identidade do editor', async () => {
+  const bucket = mock()
+  for (const headers of [json, { ...initial, Origin: origin }, { ...initial, ...owner },
+    { ...initial, Origin: 'null' }, { ...initial, 'Sec-Fetch-Site': 'cross-site' }]) {
+    assert.equal((await call(bucket, '/api/import/base', 'POST', headers, base())).status, 403)
+  }
+  assert.equal(bucket.files.size, 0)
+})
+
+test('somente o proprietário autenticado pode gravar a partir da mesma origem com versão explícita', async () => {
+  const bucket = mock()
+  for (const headers of [{ ...create, 'oai-authenticated-user-id': ' ' }, { ...create, Origin: origin + '.invalid' },
+    { ...create, 'Sec-Fetch-Site': 'cross-site' }, { ...create, 'X-CCB-Editor': '2' }]) {
+    assert.equal((await call(bucket, path, 'PUT', headers, roster())).status, 403)
+  }
+  for (const key of ['Origin', 'X-CCB-Editor', 'oai-authenticated-user-id']) {
+    const headers = { ...create }
+    delete headers[key]
+    assert.equal((await call(bucket, path, 'PUT', headers, roster())).status, 403)
+  }
+  assert.equal((await call(bucket, path, 'PUT', editor, roster())).status, 428)
+  for (const condition of [{ 'If-Match': '*' }, { 'If-Match': 'W/"v"' }, { 'If-Match': '"v1", "v2"' },
+    { 'If-None-Match': '"v"' }, { 'If-Match': '"v"', 'If-None-Match': '*' }]) {
+    assert.equal((await call(bucket, path, 'PUT', { ...editor, ...condition }, roster())).status, 400)
+  }
+  assert.equal((await call(bucket, path, 'PUT', { ...create, 'Content-Type': 'text/plain' }, roster())).status, 415)
+  assert.equal((await call(bucket, path, 'PUT', { ...editor, 'If-Match': '"v1"' }, roster())).status, 412)
+  assert.equal(bucket.files.size, 0)
+})
+
+test('o segundo editor recebe 412 em caso de conflito sem perder a versão salva', async () => {
+  const bucket = mock()
+  assert.equal((await call(bucket, path)).status, 404)
+  const first = await call(bucket, path, 'PUT', create, roster())
+  assert.equal(first.status, 200)
+  assert.equal((await call(bucket, path, 'PUT', create, roster())).status, 412)
+  const read = await call(bucket, path, 'GET', owner)
+  const etag = read.headers.get('ETag')
+  assert.match(etag, /^".+"$/)
+  assert.equal(first.headers.get('ETag'), etag)
+  assert.deepEqual(await read.json(), roster())
+  const update = { ...editor, 'If-Match': etag }
+  const edits = ['Reserva 1', 'Reserva 2'].map(reserve => ({ ...roster(), reserve }))
+  const responses = await Promise.all(edits.map(data => call(bucket, path, 'PUT', update, data)))
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 412])
+  const winner = responses.findIndex(r => r.status === 200)
+  const latest = await call(bucket, path)
+  assert.notEqual(latest.headers.get('ETag'), etag)
+  assert.equal(latest.headers.get('ETag'), responses[winner].headers.get('ETag'))
+  assert.deepEqual(await latest.json(), edits[winner])
+  assert.deepEqual([...bucket.files.keys()], ['drafts/som/2027-01.json'])
+  for (const team of teams) {
+    assert.equal((await call(bucket, '/api/draft/' + team + '/2028-02', 'PUT', create, roster(team, '2028-02'))).status, 200)
+  }
+})
+
+test('a API limita rotas, tamanho, competência, datas e campos de todos os níveis', async () => {
+  const bucket = mock()
+  for (const invalid of ['/api/image/x', '/api/image/som.png', '/api/import/base.json', '/api/draft/x/2027-01',
+    '/api/draft/som/2027-13', '/api/draft/som/2027-00', '/api/draft/som/2027-1', '/api/draft/som/2027-01/extra']) {
+    assert.equal((await call(bucket, invalid)).status, 404)
+  }
+  for (const invalid of ['{', new Uint8Array([255]), {}, roster('porta'), roster('som', '2027-02')]) {
+    assert.equal((await call(bucket, path, 'PUT', create, invalid)).status, 400)
+  }
+  for (const change of [
+    obj => obj.extra = true, obj => obj.people = [''], obj => obj.reserve = 'x'.repeat(513),
+    obj => obj.rows[0].extra = 1, obj => obj.rows[0].date = '2027-02-01', obj => obj.rows[0].time = '24:10',
+    obj => obj.rows[0].slots[0].x = true, obj => obj.rows[0].slots[0].name = false,
+    obj => obj.blocks[0].extra = true, obj => obj.blocks[0].start = '2027-01-06',
+    obj => obj.blocks[0].end = '2027-01-32', obj => obj.blocks[0].shift = 'bad',
+  ]) {
+    const value = roster()
+    change(value)
+    assert.equal((await call(bucket, path, 'PUT', create, value)).status, 400)
+  }
+  const feb = roster('porta', '2027-02')
+  feb.rows[0].date = '2027-02-29'
+  assert.equal((await call(bucket, '/api/draft/porta/2027-02', 'PUT', create, feb)).status, 400)
+  for (const invalid of [{ ...base(), extra: 0 }, { som: roster() }, { ...base(), som: roster('som', '2028-01') }]) {
+    assert.equal((await call(bucket, '/api/import/base', 'POST', initial, invalid)).status, 400)
+  }
+  assert.equal((await call(bucket, path, 'PUT', create, ' '.repeat(1024 * 1024 + 1))).status, 413)
+  assert.equal((await call(bucket, path, 'PUT', { ...create, 'Content-Length': '9000000' }, roster())).status, 413)
+  assert.equal(bucket.files.size, 0)
+})
+
+test('falhas de armazenamento não expõem detalhes do serviço', async () => {
+  const fail = () => { throw Error('detalhe interno') }
+  const bucket = { get: fail, put: fail }
+  for (const result of [await call(bucket, path), await call(bucket, path, 'PUT', create, roster())]) {
+    assert.equal(result.status, 503)
+    assert.doesNotMatch(await result.text(), /detalhe interno/)
+  }
+})

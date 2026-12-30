@@ -10,12 +10,21 @@ const config = {
 }
 const org = '00000000-0000-4000-8000-000000000010'
 
-test('demonstração só é elegível sem configuração e em endereço local', () => {
+test('a demonstração de desenvolvimento reconhece somente os endereços locais', () => {
   assert.equal(publicProject({}), null)
   assert.ok(loopback('127.0.0.1') && loopback('localhost') && loopback('[::1]'))
   assert.equal(loopback('teste.example.invalid'), false)
   assert.throws(() => publicProject({ VITE_CCB_ORG_ID: org }), /URL/)
   assert.throws(() => publicProject({ VITE_SUPABASE_URL: config.VITE_SUPABASE_URL }), /chave/)
+})
+
+test('teste de celular rejeita toda configuração do projeto remoto sem exibir valores', () => {
+  assert.equal(publicProject({}, 'teste-celular'), null)
+  for (const env of [config, { VITE_CCB_ORG_ID: org }, { VITE_SUPABASE_ANON_KEY: 'exemplo' },
+    { VITE_SUPABASE_OUTRA_CHAVE: 'exemplo' }]) {
+    assert.throws(() => publicProject(env, 'teste-celular'),
+      error => error.message.includes('teste no celular') && !error.message.includes('exemplo'))
+  }
 })
 
 test('identifica a sessão por projeto e congregação mesmo no mesmo navegador', () => {

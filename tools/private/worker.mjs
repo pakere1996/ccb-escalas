@@ -1,0 +1,172 @@
+// Mount only behind Sites' owner-private Dispatch. Dispatch authenticates both
+// the owner and the initial import service before invoking this Worker.
+const teams = ['som', 'porta', 'porteiros']
+const shifts = ['all', 'morning', 'afternoon', 'night']
+const json = 'application/json'
+const png = 'image/png'
+const noCache = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+const MiB = 1024 * 1024
+
+function reply(status, error, extra = {}) {
+  return Response.json(error ? { error } : { ok: true }, { status, headers: { ...noCache, ...extra } })
+}
+
+function fields(value, keys) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
+}
+function text(value, length = 160, optional = false) {
+  return typeof value === 'string' && value.length <= length && !value.includes('\0')
+    && (optional || value.trim().length > 0)
+}
+function list(value, limit, check) {
+  return Array.isArray(value) && value.length <= limit && value.every(check)
+}
+function day(value, month) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !value.startsWith(month + '-')) return false
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+function time(value) {
+  return value === '' || (text(value, 64) && value.split('/').every(part => /^([01]\d|2[0-3]):[0-5]\d$/.test(part.trim())))
+}
+function roster(data, team, month) {
+  return fields(data, ['team', 'month', 'people', 'reserve', 'rows', 'blocks'])
+    && data.team === team && data.month === month && text(data.reserve, 512, true)
+    && list(data.people, 512, name => text(name))
+    && list(data.rows, 512, row => fields(row, ['id', 'date', 'service', 'time', 'slots'])
+      && text(row.id) && day(row.date, month) && text(row.service) && time(row.time)
+      && list(row.slots, 64, slot => fields(slot, ['post', 'name']) && text(slot.post) && text(slot.name, 160, true)))
+    && list(data.blocks, 4096, block => fields(block, ['id', 'name', 'start', 'end', 'shift', 'service'])
+      && text(block.id) && text(block.name) && day(block.start, month) && day(block.end, month)
+      && block.start <= block.end && shifts.includes(block.shift) && text(block.service, 160, true))
+}
+
+function validJson(bytes, team, month) {
+  try {
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    if (team) return roster(data, team, month)
+    return fields(data, teams) && teams.every(key => roster(data[key], key, '2027-01'))
+  } catch {
+    return false
+  }
+}
+
+function pngHeader(bytes) {
+  if (bytes.length < 33 || ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return false
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const width = header.getUint32(16), height = header.getUint32(20)
+  return header.getUint32(8) === 13 && header.getUint32(12) === 0x49484452
+    && width > 0 && height > 0 && width <= 8192 && height <= 8192
+}
+
+// Enforce the cap even for a streaming upload without Content-Length.
+async function boundedBody(request, limit) {
+  const length = request.headers.get('Content-Length')
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) return null
+  const chunks = []
+  let size = 0
+  if (request.body) {
+    const reader = request.body.getReader()
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > limit) {
+          await reader.cancel()
+          return null
+        }
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+function etag(object) {
+  return object.httpEtag || '"' + object.etag + '"'
+}
+
+async function get(bucket, key, type) {
+  const file = await bucket.get(key)
+  if (!file) return reply(404, 'Arquivo não encontrado.')
+  return new Response(file.body, {
+    headers: { ...noCache, 'Content-Type': type, ETag: etag(file) },
+  })
+}
+
+async function put(request, bucket, key, type, onlyIf, team, month) {
+  const mime = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+  if (mime !== type) return reply(415, 'Tipo de arquivo incorreto.')
+  const bytes = await boundedBody(request, type === png ? 5 * MiB : team ? MiB : 3 * MiB)
+  if (!bytes) return reply(413, 'Arquivo acima do tamanho permitido.')
+  if (!(type === png ? pngHeader(bytes) : validJson(bytes, team, month))) {
+    return reply(400, 'Confira o formato do arquivo, a equipe e as datas.')
+  }
+  // R2 evaluates the condition and stores the body in one operation.
+  const result = await bucket.put(key, bytes, { onlyIf, httpMetadata: { contentType: type } })
+  if (!result) return reply(412, 'A versão mudou. Reabra a escala antes de tentar novamente.')
+  return reply(200, null, { ETag: etag(result) })
+}
+
+const denied = () => reply(403, 'Acesso negado.')
+const method = allow => reply(405, 'Método não permitido.', { Allow: allow })
+
+async function route(request, bucket) {
+  const url = new URL(request.url)
+  const headers = request.headers
+  const path = url.pathname
+  const userHeader = 'oai-authenticated-user-id'
+  if (headers.get('Sec-Fetch-Site')?.toLowerCase() === 'cross-site') return denied()
+
+  if (path === '/api/base') {
+    return request.method === 'GET' ? get(bucket, 'base.json', json) : method('GET')
+  }
+  const image = /^\/api\/image\/(som|porta|porteiros)$/.exec(path)
+  if (image) {
+    return request.method === 'GET' ? get(bucket, image[1] + '.png', png) : method('GET')
+  }
+  const initial = /^\/api\/import\/(base|som|porta|porteiros)$/.exec(path)
+  if (initial) {
+    if (request.method !== 'POST') return method('POST')
+    // The authenticated service has no browser Origin or owner identity header.
+    if (headers.has(userHeader) || headers.has('Origin') || headers.get('X-CCB-Import') !== 'initial') return denied()
+    const base = initial[1] === 'base'
+    return put(request, bucket, base ? 'base.json' : initial[1] + '.png', base ? json : png,
+      { etagDoesNotMatch: '*' })
+  }
+  const draft = /^\/api\/draft\/(som|porta|porteiros)\/((?!0000)\d{4}-(?:0[1-9]|1[0-2]))$/.exec(path)
+  if (!draft) return reply(404, 'Endereço não encontrado.')
+  const [, team, month] = draft
+  const key = 'drafts/' + team + '/' + month + '.json'
+  if (request.method === 'GET') return get(bucket, key, json)
+  if (request.method !== 'PUT') return method('GET, PUT')
+  if (headers.get('Origin') !== url.origin || headers.get('X-CCB-Editor') !== '1'
+    || !headers.get(userHeader)?.trim()) return denied()
+
+  const match = headers.get('If-Match')
+  const none = headers.get('If-None-Match')
+  if (match === null && none === null) return reply(428, 'Informe a versão do rascunho.')
+  const version = match?.match(/^"([a-zA-Z0-9._:-]{1,128})"$/)
+  if ((match !== null && !version) || (none !== null && (none !== '*' || match !== null))) {
+    return reply(400, 'Versão de rascunho inválida.')
+  }
+  return put(request, bucket, key, json, version ? { etagMatches: version[1] } : { etagDoesNotMatch: '*' }, team, month)
+}
+
+export async function handleApi(request, env) {
+  try {
+    return await route(request, env.BUCKET)
+  } catch {
+    return reply(503, 'Armazenamento indisponível. Tente novamente.')
+  }
+}

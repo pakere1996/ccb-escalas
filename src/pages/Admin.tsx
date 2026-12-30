@@ -120,9 +120,9 @@ export default function Admin(props: ScreenProps) {
           aria-label="Confirmações válidas" value={confirmed} max={people.length || 1}/>
         <div className="split mt-2 text-sm">
           <span className="muted">{confirmed} de {people.length} com confirmação válida</span>
-          <a href="#conflitos" className="font-semibold text-primary underline underline-offset-4">
+          <Link to="#conflitos" className="font-semibold text-primary underline underline-offset-4">
             {snapshot ? 'Alertas da escala (' + (flags.length + gaps.length) + ')' : 'Escala não verificada'}
-          </a>
+          </Link>
         </div>
       </div>
     </section>
