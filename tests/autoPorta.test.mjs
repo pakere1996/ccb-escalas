@@ -17,6 +17,40 @@ function roster(rows, rules, blocks=[]) {
 const history = { team:'porta', rows:[], blocks:[] }
 const names = r => r.slots.map(s=>s.name)
 
+test('na Porta, o culto admite duas titulares, mas só quem atende ensaio recebe o bloco especial',()=>{
+  const rules=[rule('A',{rehearsal:true,lateral:false,rjm:true}),rule('B',{principal:false,rehearsal:true}),
+    rule('C',{solo:false}),rule('D',{rjm:true})]
+  const combined=row('2027-02-07','Ensaio local + culto','Principal','Lateral')
+  const morning=row('2027-02-14','R.J.M.','R.J.M.')
+  const access={team:'porta',custom:[],members:[
+    {name:'A',services:['Culto']},{name:'B',services:['Culto','Ensaio local']},
+    {name:'C',services:[]},{name:'D',services:['R.J.M.']},
+  ]}
+  const r=roster([combined,morning],rules)
+  fillPorta(r,history,rules,access)
+  assert.deepEqual(names(combined),['A','B'])
+  assert.deepEqual(names(morning),['D'])
+  assert.equal(rehearsalOwner(combined,rules,[],access),'B')
+  access.members[1].services=['Culto']
+  const warnings=fillPorta(r,history,rules,access)
+  assert.equal(rehearsalOwner(combined,rules,[],access),'')
+  assert.match(warnings.join(),/titular habilitada para o ensaio/)
+  assert.deepEqual(names(combined),['A','B'])
+})
+
+test('um serviço novo na Porta usa somente as titulares habilitadas para cada posto na data',()=>{
+  const rules=[rule('A',{lateral:false}),rule('B',{principal:false}),rule('C')]
+  const service='Reunião de estudos'
+  const special=row('2027-02-04',service,'Principal','Lateral')
+  const other=row('2027-02-05',service,'Principal','Lateral')
+  const access={team:'porta',custom:[service],members:[
+    {name:'A',services:[service]}, {name:'B',services:[service]}, {name:'C',services:['Culto']},
+  ]}
+  fillPorta(roster([special,other],rules),history,rules,access)
+  assert.deepEqual(names(special),['A','B'])
+  assert.deepEqual(names(other),['',''])
+})
+
 test('reserva titulares para as duas portas, limita cargas e alterna o ensaio',()=>{
   const rules=Array.from({length:10},(_,i)=>rule('Pessoa '+i,{rjm:i>2,rehearsal:i<2}))
   rules.push(rule('Acompanhada',{weekdays:[0],solo:false}))

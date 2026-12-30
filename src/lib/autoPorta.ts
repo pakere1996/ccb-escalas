@@ -1,6 +1,7 @@
 import type { Restriction, Roster, ServiceRow, Slot } from '../types/draft.ts'
 import { isBlocked, serviceOrder } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
+import { allowsService, type ServiceAccess } from './serviceAccess.ts'
 
 export interface PortaRule {
   name: string
@@ -21,23 +22,27 @@ const flag = (row: ServiceRow) => 1 << (Number(row.date.slice(-2)) - 1)
 const door = (post: string) => post === 'Principal' ? 1 : post === 'Lateral' ? -1 : 0
 const limit = (p: PortaRule) => Number.isInteger(p.limit) ? Math.min(4, Math.max(0, p.limit)) : 0
 
-function permitted(p: PortaRule, row: ServiceRow, post: string, blocks: Restriction[]) {
-  if (isBlocked(row, { post, name: p.name }, blocks)) return false
+function permitted(p: PortaRule, row: ServiceRow, post: string, blocks: Restriction[], access?: ServiceAccess) {
+  if (!allowsService(access, p.name, row.service) || isBlocked(row, { post, name: p.name }, blocks)) return false
   const key = serviceKey(row.service)
   // A coluna de domingo trata do culto da noite. A permissão para R.J.M. é própria.
   if (key === RJM) return post === RJM && p.rjm === true
-  if (!['Culto', 'Culto extra', combined].includes(key) || !p.weekdays.includes(weekday(row))) return false
+  // In a dated service with explicit door posts, the owner can authorize
+  // a new type for a member. Never create those dates or posts from a grant.
+  const explicit = access?.members.find(m=>m.name===p.name)?.services.some(s=>serviceKey(s)===key)
+  if ((!['Culto', 'Culto extra', combined].includes(key) && !explicit) || !p.weekdays.includes(weekday(row))) return false
+  if (key === 'Ensaio local' && !p.rehearsal) return false
   if (post === support) return p.solo === false && p.lateral === true
   return p.solo === true && (post === 'Principal' ? p.principal === true : post === 'Lateral' && p.lateral === true)
 }
 
 /** Uma das titulares do bloco atende o ensaio. Não criar uma segunda designação. */
-export function rehearsalOwner(row: ServiceRow, rules: PortaRule[], blocks: Restriction[]): string {
+export function rehearsalOwner(row: ServiceRow, rules: PortaRule[], blocks: Restriction[], access?: ServiceAccess): string {
   if (serviceKey(row.service) !== combined) return ''
   for (const post of ['Principal', 'Lateral']) {
     const name = row.slots.find(s => s.post === post)?.name
     const p = rules.find(r => r.name === name)
-    if (p?.rehearsal && permitted(p, row, post, blocks)) return p.name
+    if (p?.rehearsal && allowsService(access, p.name, 'Ensaio local') && permitted(p, row, post, blocks, access)) return p.name
   }
   return ''
 }
@@ -61,7 +66,7 @@ function prior(previous: Roster | undefined, p: PortaRule) {
 }
 
 /** Pesquisa limitada para manter o editor responsivo. Não grava nem modifica o histórico. */
-export function fillPorta(roster: Roster, previous: Roster | undefined, rules: PortaRule[]): string[] {
+export function fillPorta(roster: Roster, previous: Roster | undefined, rules: PortaRule[], access?: ServiceAccess): string[] {
   if (roster.team !== 'porta') return ['Confira a equipe das Irmãs da Porta.']
   const warn = new Set<string>()
   const members = rules.filter(p => roster.people.includes(p.name) && rules.filter(r => r.name === p.name).length === 1)
@@ -69,7 +74,9 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
   if (previous?.team !== 'porta') previous = undefined
   if (!previous) warn.add('Confira os rodízios de R.J.M. e ensaio sem o histórico anterior.')
   const history = members.map(p => prior(previous, p))
+  // As permissões atuais não devem apagar o histórico do ensaio anterior.
   const lastRehearsal = new Set(previous?.rows.map(row => rehearsalOwner(row, members, previous.blocks)))
+  const rehearsalEligible = members.map(p => p.rehearsal && allowsService(access, p.name, 'Ensaio local'))
   const jobs: Job[] = []
   const counts = members.map<Count>(() => ({ total: 0, balance: 0, meetings: 0, dates: 0 }))
   const rows = [...roster.rows].sort(serviceOrder)
@@ -80,9 +87,11 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
         if (i < 0) { warn.add(day(row) + ' · Confira a habilitação de ' + slot.name + '.'); continue }
         counts[i] = add(counts[i], row, slot.post)
         if (counts[i].total > limit(members[i])) warn.add(slot.name + ' ultrapassa o limite mensal.')
-        if (!permitted(members[i], row, slot.post, roster.blocks)) warn.add(day(row) + ' · Confira ' + slot.post + ' de ' + slot.name + '.')
+        if (!allowsService(access, slot.name, row.service)) {
+          warn.add(day(row) + ' · ' + slot.name + ' sem habilitação para ' + row.service + '.')
+        } else if (!permitted(members[i], row, slot.post, roster.blocks, access)) warn.add(day(row) + ' · Confira ' + slot.post + ' de ' + slot.name + '.')
       } else if (slot.post !== support) {
-        jobs.push({ row, slot, choices: members.map((_,i) => i).filter(i => permitted(members[i], row, slot.post, roster.blocks)) })
+        jobs.push({ row, slot, choices: members.map((_,i) => i).filter(i => permitted(members[i], row, slot.post, roster.blocks, access)) })
       }
     }
   }
@@ -98,7 +107,7 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
     const next: Plan[] = []
     const meeting = slot.post === RJM
     const rehearsal = serviceKey(row.service) === combined
-    const pinned = rehearsal && rehearsalOwner(row, members, roster.blocks)
+    const pinned = rehearsal && rehearsalOwner(row, members, roster.blocks, access)
     const firstJob = rehearsal ? jobs.findIndex(k => k.row === row) : -1
     for (const plan of plans) {
       let possible = false
@@ -113,8 +122,8 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
           cost += c.meetings * 5000
           if (h.meeting) cost += 1500 + (31 - Number(row.date.slice(-2))) * 3 + h.meeting
         }
-        if (rehearsal && !pinned && p.rehearsal &&
-            (firstJob === j || !members[plan.chosen[firstJob]]?.rehearsal)) {
+        if (rehearsal && !pinned && rehearsalEligible[i] &&
+            (firstJob === j || !rehearsalEligible[plan.chosen[firstJob]])) {
           cost -= lastRehearsal.has(p.name) ? 5000 : 6500
         }
         const state = plan.counts.slice()
@@ -139,10 +148,10 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
   const eligible = members.filter(p => limit(p) > 0).length
   const target = Math.ceil(best.counts.reduce((sum,c) => sum+c.total, 0) / Math.max(1,eligible))
   const lateral = rows.filter(r => r.slots.some(s => s.post === 'Lateral' && s.name &&
-    members.some(p => p.name === s.name && permitted(p,r,s.post,roster.blocks))))
+    members.some(p => p.name === s.name && permitted(p,r,s.post,roster.blocks,access))))
   for (const [i,p] of members.entries()) {
     if (p.solo !== false || !p.lateral) continue
-    const options = lateral.filter(r => !r.slots.some(s => s.post === support && s.name) && permitted(p,r,support,roster.blocks))
+    const options = lateral.filter(r => !r.slots.some(s => s.post === support && s.name) && permitted(p,r,support,roster.blocks,access))
     options.sort((a,b) => Number(b.slots.some(s => s.post === support)) - Number(a.slots.some(s => s.post === support)))
     for (const row of options) {
       const c = best.counts[i]
@@ -156,7 +165,7 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
   }
   for (const row of rows) {
     if (row.slots.some(s => s.post === support) && !lateral.includes(row)) warn.add(day(row) + ' · Apoio sem titular habilitada na lateral.')
-    if (serviceKey(row.service) === combined && !rehearsalOwner(row, members, roster.blocks))
+    if (serviceKey(row.service) === combined && !rehearsalOwner(row, members, roster.blocks, access))
       warn.add(day(row) + ' · Confirme uma titular habilitada para o ensaio.')
   }
   return [...warn]

@@ -2,8 +2,9 @@ import { fillPorta, type PortaRule } from './autoPorta.ts'
 import { fillSound, type SoundRule } from './autoSom.ts'
 import { fillPorteiros, type PorteirosRules } from './autoPorteiros.ts'
 import { isBlocked, meeting, regularServices, rehearsal, serviceOrder } from './draft.ts'
-import { RJM } from './services.ts'
-import type { Roster } from '../types/draft.ts'
+import { RJM, serviceKey } from './services.ts'
+import { allowsService, type ServiceAccess } from './serviceAccess.ts'
+import { organOptions, type Roster } from '../types/draft.ts'
 
 export type RotationRules = { som: SoundRule[]; porta: PortaRule[]; porteiros: PorteirosRules }
 export type Proposal = { roster: Roster; warnings: string[]; added: number; assigned: number; vacancies: number }
@@ -34,29 +35,37 @@ function completeCalendar(roster: Roster, warnings: string[]) {
   rows.sort(serviceOrder)
 }
 
-function fillOrganists(roster: Roster, previous?: Roster) {
+function fillOrganists(roster: Roster, previous?: Roster, access?: ServiceAccess) {
   const warnings: string[] = []
   const last = new Map<string,string>()
   const remember = (r: Roster) => {
     for (const row of r.rows.slice().sort(serviceOrder)) {
       const name = row.slots.find(s => s.name)?.name
-      if (name) last.set(row.service,name)
+      if (name) last.set(serviceKey(row.service),name)
     }
   }
   if (previous?.team === 'organistas') remember(previous)
   const people = roster.people
   for (const row of roster.rows) {
-    if (!roster.organServices?.includes(row.service)) continue
-    let index = people.indexOf(last.get(row.service) || '')
+    const service = serviceKey(row.service)
+    // Um serviço extra pode ter sido informado manualmente, sem regra de calendário.
+    const extra = access && !organOptions.includes(service) && service !== rehearsal
+    const fill = roster.organServices?.includes(service) || extra
+    let index = people.indexOf(last.get(service) || '')
     for (const slot of row.slots) {
-      if (slot.name) { index = people.indexOf(slot.name); last.set(row.service,slot.name); continue }
+      if (slot.name && !allowsService(access,slot.name,service)) {
+        warnings.push('Dia ' + row.date.slice(-2) + ' · ' + slot.name + ' sem habilitação para ' + service + '.')
+      }
+      if (!fill) continue
+      if (slot.name) { index = people.indexOf(slot.name); last.set(service,slot.name); continue }
       for (let i=1; i<=people.length; i++) {
         const pos = (i + index) % people.length
         const name = people[pos]
+        if (!allowsService(access,name,service)) continue
         if (isBlocked(row,{...slot,name},roster.blocks) || roster.rows.some(r =>
           r.date === row.date && r.time === row.time && r.slots.some(s => s.name === name))) continue
         slot.name = name
-        last.set(row.service,name)
+        last.set(service,name)
         index = pos
         break
       }
@@ -66,7 +75,9 @@ function fillOrganists(roster: Roster, previous?: Roster) {
   return warnings
 }
 
-export function propose(input: Roster, previous: Roster | undefined, rules?: RotationRules, addCalendar = !input.generated): Proposal {
+export function propose(input: Roster, previous: Roster | undefined, rules?: RotationRules, addCalendar = !input.generated,
+  access?: ServiceAccess): Proposal {
+  if (access && access.team !== input.team) throw Error('As habilitações de serviço pertencem a outra equipe.')
   if (input.team !== 'organistas' && (!rules || input.month <= rules.porteiros.month)) {
     throw Error('Confira as regras de rodízio. A geração começa no mês seguinte à referência de janeiro de 2027.')
   }
@@ -78,9 +89,9 @@ export function propose(input: Roster, previous: Roster | undefined, rules?: Rot
   if (!previous?.rows.length) warnings.push('Sem escala do mês anterior. Confira a continuidade do rodízio.')
   if (addCalendar) completeCalendar(roster,warnings)
   roster.generated = true
-  if (roster.team === 'organistas') warnings.push(...fillOrganists(roster,previous))
+  if (roster.team === 'organistas') warnings.push(...fillOrganists(roster,previous,access))
   else if (rules && roster.team === 'porta') {
-    warnings.push(...fillPorta(roster,previous,rules.porta))
+    warnings.push(...fillPorta(roster,previous,rules.porta,access))
     const recent = previous?.rows.filter(r => r.service === RJM).flatMap(r => r.slots.map(s => s.name)) ?? []
     for (const row of roster.rows) {
       if (row.service === RJM && row.slots.some(s => s.name && recent.includes(s.name))) {
@@ -88,8 +99,8 @@ export function propose(input: Roster, previous: Roster | undefined, rules?: Rot
       }
     }
   }
-  else if (rules && roster.team === 'som') warnings.push(...fillSound(roster,previous,rules.som))
-  else if (rules) warnings.push(...fillPorteiros(roster,previous,rules.porteiros))
+  else if (rules && roster.team === 'som') warnings.push(...fillSound(roster,previous,rules.som,access))
+  else if (rules) warnings.push(...fillPorteiros(roster,previous,rules.porteiros,access))
   const slots = roster.rows.flatMap(r => r.slots)
   const before = input.rows.flatMap(r => r.slots).filter(s => s.name).length
   const vacancies = slots.filter(s => !s.name).length

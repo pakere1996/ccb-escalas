@@ -1,6 +1,7 @@
 import { addMonth, isDate } from './calendar.ts'
 import { isBlocked, serviceOrder } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
+import { allowsService, type ServiceAccess } from './serviceAccess.ts'
 import type { Roster, ServiceRow, Slot } from '../types/draft.ts'
 
 type Weekday = 0 | 1 | 4
@@ -41,7 +42,7 @@ function elapsed(start: string, month: string, day: Weekday, previous?: Roster) 
   return occurrences(start, prior, day) + new Set(dates.map(row => row.date)).size
 }
 
-export function fillPorteiros(roster: Roster, previous: Roster | undefined, rules: PorteirosRules): string[] {
+export function fillPorteiros(roster: Roster, previous: Roster | undefined, rules: PorteirosRules, access?: ServiceAccess): string[] {
   if (roster.team !== 'porteiros' || !isDate(roster.month + '-01') || !isDate(rules?.month + '-01')
     || roster.month <= rules.month) return ['Confira o mês de referência do rodízio dos porteiros.']
   const notices = new Set<string>()
@@ -59,6 +60,10 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     return matches.length === 1 ? matches[0] : ''
   }
   function unavailable(row: ServiceRow, slot: Slot) {
+    if (!allowsService(access, slot.name, row.service)) {
+      notices.add(dayMonth(row) + ' · ' + slot.name + ' sem habilitação para ' + serviceKey(row.service) + '.')
+      return true
+    }
     if (isBlocked(row, slot, roster.blocks)) {
       notices.add(dayMonth(row) + ' · ' + slot.name + ' está indisponível para ' + serviceKey(row.service) + '.')
       return true
@@ -159,7 +164,16 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     notices.add('Confira os dois nomes da dupla mensal da R.J.M. e dos extras.')
     return [...notices]
   }
+  // A reserva cobre os dois tipos, mesmo quando ainda não há culto extra com data.
   let conflict = false
+  for (const name of pair) {
+    for (const service of [RJM, 'Culto extra']) {
+      if (!allowsService(access, name, service)) {
+        notices.add('Dupla mensal · ' + name + ' sem habilitação para ' + service + '.')
+        conflict = true
+      }
+    }
+  }
   for (const row of rows) {
     const service = serviceKey(row.service)
     if (service === RJM && !row.slots.length) {
@@ -170,7 +184,7 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
       else if (row.slots.some(s => !s.name)) notices.add(dayMonth(row) + ' · Confirme os postos de ' + service + '.')
     }
   }
-  if (conflict) notices.add('Confira a dupla mensal e as substituições da R.J.M.')
+  if (conflict) notices.add('Confira a dupla mensal da R.J.M. e dos extras.')
   else if (!roster.reserve.trim()) roster.reserve = pair.join(' e ')
   return [...notices]
 }

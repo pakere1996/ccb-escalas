@@ -11,6 +11,64 @@ const rules = {
 }
 const base = {team:'som',month:'2027-02',people,rows:[],blocks:[],reserve:''}
 
+test('as habilitações pertencem a uma única equipe e não alteram a escala de entrada', () => {
+  const access = {team:'porta',custom:[],members:[]}
+  const before = structuredClone(base)
+  assert.throws(() => propose(base,undefined,rules,true,access), /outra equipe/)
+  assert.deepEqual(base,before)
+})
+
+test('o Som não preenche Outro, serviços avulsos ou personalizados sem autorização individual', () => {
+  const rows = ['Outro','Reunião avulsa','Reunião especial'].map((service,i) => ({
+    ...newService('som',['2027-02-01','2027-02-04','2027-02-08'][i]),service,
+  }))
+  const access = {team:'som',custom:['Reunião especial'],members:[]}
+  const result = propose({...base,rows},undefined,rules,false,access)
+  assert.equal(result.assigned,0)
+  assert.equal(result.vacancies,3)
+  assert.equal(propose({...base,rows},undefined,rules,false).assigned,3)
+})
+
+test('o Som exige os dois serviços no bloco, respeita tipos personalizados e reserva apenas quem atende extras', () => {
+  const special = 'Reunião especial'
+  const rows = [
+    ['01','Culto'],['02',special],['04','Culto extra'],['06','Reunião de encarregados'],
+    ['07','R.J.M.'],['07','Ensaio local + culto'],['11','Mocidade'],
+  ].map(([day,service]) => ({...newService('som','2027-02-'+day),service}))
+  const services = [['Culto'],['Culto','Ensaio local'],['R.J.M.'],['Culto extra'],[special],[],[]]
+  const access = {team:'som',custom:[special],members:people.map((name,i)=>({name,services:services[i]}))}
+  const config = {...rules,som:rules.som.map(p=>({...p,weekdays:[0,1,2,3,4,5,6]}))}
+  const {roster,vacancies} = propose({...base,rows},undefined,config,false,access)
+  assert.deepEqual(roster.rows.slice(1).map(r=>r.slots[0].name),[people[4],people[3],'',people[2],people[1],''])
+  assert.ok([people[0],people[1]].includes(roster.rows[0].slots[0].name))
+  assert.equal(roster.reserve,people[3])
+  assert.equal(vacancies,2)
+  assert.ok(rows.every(row=>!row.slots[0].name))
+  const saved = {...roster,reserve:people[0]}
+  saved.rows[3].slots[0].name = people[5]
+  const revised = propose(saved,undefined,config,false,access)
+  assert.equal(revised.roster.rows[3].slots[0].name, people[5])
+  assert.equal(revised.roster.reserve, people[0])
+  assert.match(revised.warnings.join(),/Exemplo 5 sem habilitação/)
+  assert.match(revised.warnings.join(),/Exemplo 0 sem habilitação para a reserva/)
+})
+
+test('organistas respeitam a seleção individual em serviços regulares e extras já cadastrados', () => {
+  const team = 'organistas'
+  const rows = [['01','Culto'],['02','Reunião especial'],['04','Culto extra'],['07','R.J.M.'],['08','Culto']]
+    .map(([day,service])=>({...newService(team,'2027-02-'+day),service}))
+  rows[4].slots[0].name = 'A'
+  const input = {...base,team,rows,people:['A','B','C'],organServices:['Culto','R.J.M.']}
+  const access = {team,custom:['Reunião especial'],members:[
+    {name:'A',services:['Reunião especial']},{name:'B',services:['Culto']},{name:'C',services:['Culto extra']},
+  ]}
+  const result = propose(input,undefined,undefined,false,access)
+  assert.deepEqual(result.roster.rows.map(r=>r.slots[0].name),['B','A','C','','A'])
+  assert.equal(result.vacancies,1)
+  assert.match(result.warnings.join(),/A sem habilitação para Culto/)
+  assert.deepEqual(propose(input,undefined,undefined,false).roster.rows.map(r=>r.slots[0].name),['A','','','A','A'])
+})
+
 test('completa um calendário de doze cultos sem sobrescrever o rascunho, os extras ou nomes manuais',()=>{
   const rows=regularServices('som',base.month).filter(r=>r.service.includes('ulto')).map(r=>newService('som',r.date))
   assert.equal(rows.length,12)

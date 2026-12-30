@@ -22,6 +22,33 @@ function text(value, length = 160, optional = false) {
 function list(value, limit, check) {
   return Array.isArray(value) && value.length <= limit && value.every(check)
 }
+
+// The private Worker is deployed on its own. Keep these aliases in sync with
+// serviceKey in src/lib/services.ts. Store only the original display values.
+const serviceTypes = ['Culto', 'R.J.M.', 'Ensaio local', 'Reunião de encarregados', 'Mocidade', 'Culto extra']
+const folded = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const serviceToken = s => folded(s).replace(/[^\p{L}\p{N}]/gu, '')
+const reservedServices = new Set([
+  ...serviceTypes, 'Outro', 'Culto oficial', 'Ensaio', 'Encarregados', 'Reunião encarregados',
+  'Reunião dos encarregados', 'Reunião de mocidade', 'Reunião mocidade',
+  'Reunião de Jovens e Menores', 'RJM Reunião de Jovens e Menores', 'Reunião de Jovens e Menores RJM',
+].map(serviceToken))
+
+function serviceSettings(data, team) {
+  const label = (s, max) => text(s, max) && s === s.trim() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(s)
+  if (!fields(data, ['team', 'custom', 'members']) || data.team !== team
+    || !list(data.custom, 48, s => label(s, 80) && !s.includes('+'))) return false
+  const tokens = data.custom.map(serviceToken)
+  if (new Set(tokens).size !== tokens.length || tokens.some(t => !t || reservedServices.has(t)
+    || /^ensaio(local)?e?culto(oficial)?$/.test(t))) return false
+  const allowed = new Set([...serviceTypes, ...data.custom])
+  // Missing member means no override. An explicit empty list must round-trip.
+  return list(data.members, 512, m => fields(m, ['name', 'services']) && label(m.name, 160)
+    && list(m.services, allowed.size, s => allowed.has(s))
+    && new Set(m.services).size === m.services.length)
+    && new Set(data.members.map(m => folded(m.name).replace(/\s+/g, ' '))).size === data.members.length
+}
+
 function day(value, month) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !value.startsWith(month + '-')) return false
   const date = new Date(value + 'T00:00:00Z')
@@ -77,7 +104,7 @@ function validJson(bytes, team, month) {
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     if (team === 'rotations') return rotations(data)
-    if (team) return roster(data, team, month)
+    if (team) return month ? roster(data, team, month) : serviceSettings(data, team)
     return fields(data, teams) && teams.every(key => roster(data[key], key, '2027-01'))
   } catch {
     return false
@@ -149,6 +176,7 @@ async function put(request, bucket, key, type, onlyIf, team, month) {
   const bytes = await boundedBody(request, type === png ? 5 * MiB : team ? MiB : 3 * MiB)
   if (!bytes) return reply(413, 'Arquivo acima do tamanho permitido.')
   if (!(type === png ? pngHeader(bytes) : validJson(bytes, team, month))) {
+    if (team && team !== 'rotations' && !month) return reply(400, 'Confira a equipe, os tipos de serviço e os integrantes.')
     return reply(400, 'Confira o formato do arquivo, a equipe e as datas.')
   }
   return store(bucket, key, bytes, type, onlyIf)
@@ -229,9 +257,10 @@ async function route(request, bucket) {
       { etagDoesNotMatch: '*' })
   }
   const draft = /^\/api\/draft\/(som|porta|porteiros|organistas)\/((?!0000)\d{4}-(?:0[1-9]|1[0-2]))$/.exec(path)
-  if (!draft) return reply(404, 'Endereço não encontrado.')
-  const [, team, month] = draft
-  const key = 'drafts/' + team + '/' + month + '.json'
+  const settings = /^\/api\/services\/(som|porta|porteiros|organistas)$/.exec(path)
+  if (!draft && !settings) return reply(404, 'Endereço não encontrado.')
+  const [, team, month] = draft ?? settings
+  const key = draft ? 'drafts/' + team + '/' + month + '.json' : 'services/' + team + '.json'
   if (request.method === 'GET') return get(bucket, key, json)
   if (request.method !== 'PUT') return method('GET, PUT')
   if (headers.get('Origin') !== url.origin || headers.get('X-CCB-Editor') !== '1'
@@ -239,10 +268,10 @@ async function route(request, bucket) {
 
   const match = headers.get('If-Match')
   const none = headers.get('If-None-Match')
-  if (match === null && none === null) return reply(428, 'Informe a versão do rascunho.')
+  if (match === null && none === null) return reply(428, draft ? 'Informe a versão do rascunho.' : 'Informe a versão do cadastro.')
   const version = match?.match(/^"([a-zA-Z0-9._:-]{1,128})"$/)
   if ((match !== null && !version) || (none !== null && (none !== '*' || match !== null))) {
-    return reply(400, 'Versão de rascunho inválida.')
+    return reply(400, draft ? 'Versão de rascunho inválida.' : 'Versão de cadastro inválida.')
   }
   return put(request, bucket, key, json, version ? { etagMatches: version[1] } : { etagDoesNotMatch: '*' }, team, month)
 }

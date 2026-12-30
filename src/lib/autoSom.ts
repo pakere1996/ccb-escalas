@@ -2,6 +2,7 @@ import type { Roster, ServiceRow, Slot } from '../types/draft.ts'
 import { addMonth } from './calendar.ts'
 import { isBlocked, meeting, rehearsal, serviceOrder } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
+import { allowsService, type ServiceAccess } from './serviceAccess.ts'
 
 export interface SoundRule {
   name: string
@@ -27,8 +28,8 @@ function confirmedForMonth(roster: Roster, name: string) {
   return roster.soundDays?.find(p => p.name === name)?.weekdays
 }
 
-export function soundRjmMembers(people: string[], rules?: SoundRule[]) {
-  return people.filter(name => rules?.some(p => p.name === name && p.rjm === true))
+export function soundRjmMembers(people: string[], rules?: SoundRule[], access?: ServiceAccess) {
+  return people.filter(name => rules?.some(p => p.name === name && p.rjm === true) && allowsService(access, name, RJM))
 }
 
 export function soundRjmWarning(row: ServiceRow, allowed?: string[]) {
@@ -59,10 +60,10 @@ function eligible(rule: SoundRule, row: ServiceRow) {
     const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate()
     if (saturday < 7 || saturday + 7 > last) return false
   }
-  return row.service === RJM ? rule.rjm : rule.weekdays.includes(day)
+  return serviceKey(row.service) === RJM ? rule.rjm : rule.weekdays.includes(day)
 }
 
-export function fillSound(roster: Roster, previous: Roster | undefined, rules: SoundRule[]): string[] {
+export function fillSound(roster: Roster, previous: Roster | undefined, rules: SoundRule[], access?: ServiceAccess): string[] {
   if (roster.team !== 'som') return []
   const warnings = new Set<string>()
   const members = rules.filter(p => roster.people.includes(p.name))
@@ -90,6 +91,7 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
   const fixed = jobs.filter(j => j.slot.name)
   const open = jobs.filter(j => !j.slot.name)
   function isFree(job: Job, p: SoundRule) {
+    if (!allowsService(access, p.name, job.row.service)) return false
     const days = observed.get(p.name)
     if (days && !routine(job.row, job.slot)) return false
     const rule = days ? { ...p, weekdays: [...days] } : p
@@ -97,7 +99,9 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
   }
   for (const job of fixed) {
     const p = members.find(m => m.name === job.slot.name)
-    if (!p || !isFree(job,p)) warnings.add('Confira a designação existente de ' + job.slot.name + ' no dia ' + job.row.date.slice(-2) + '.')
+    if (!allowsService(access, job.slot.name, job.row.service)) {
+      warnings.add('Dia ' + job.row.date.slice(-2) + ' · ' + job.slot.name + ' sem habilitação para ' + job.row.service + '.')
+    } else if (!p || !isFree(job,p)) warnings.add('Confira a designação existente de ' + job.slot.name + ' no dia ' + job.row.date.slice(-2) + '.')
   }
 
   // Reserve the Sunday morning meetings first. Keep several alternatives for
@@ -147,7 +151,11 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
       return rows.length * 100 + p.extra * 10 + (priorRoster?.reserve === p.name ? 500 : 0)
         + (rows.some(r => r.service === meeting || r.service === rehearsal) ? 180 : 0)
     }
-    roster.reserve = members.filter(p => p.weekdays.length).sort((a,b) => cost(a)-cost(b))[0]?.name ?? ''
+    roster.reserve = members.filter(p => p.weekdays.length && allowsService(access, p.name, 'Culto extra'))
+      .sort((a,b) => cost(a)-cost(b))[0]?.name ?? ''
+    if (!roster.reserve && access) warnings.add('Confira a habilitação para a reserva de extras.')
+  } else if (!allowsService(access, roster.reserve, 'Culto extra')) {
+    warnings.add(roster.reserve + ' sem habilitação para a reserva de extras.')
   }
   const pending = pendingSound(roster, rules)
   for (const name of pending) {

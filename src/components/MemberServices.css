@@ -1,0 +1,92 @@
+.ms-list, .ms-sheet, .ms-save {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.ms-list .split { gap: 0 12px; }
+.ms-list .split h3 { font-size: 1.06rem; }
+.ms-list > input { width: 100%; }
+.ms-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--navy-pale);
+}
+.ms-switch button {
+  min-height: 44px;
+  padding: 6px;
+  color: #033D60;
+  font-size: .92rem;
+  font-weight: 600;
+  border-radius: 10px;
+}
+.ms-switch button[aria-pressed=true] { background: #033D60; color: white; }
+.ms-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  border-bottom: 1px solid #CDD4DC;
+  padding-block: 4px;
+}
+.ms-list li > .text-button { margin-left: auto; }
+.ms-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  gap: 10px;
+  align-items: center;
+  flex: 1 1 13rem;
+  border-radius: 10px;
+  color: #033D60;
+  padding: 10px 6px;
+  text-align: left;
+}
+.ms-row > span:first-child { display: grid; gap: 3px; }
+.ms-row span span, .ms-choices small, .ms-save > span {
+  font-size: .88rem;
+  color: #49656C;
+}
+.ms-sheet { overflow-wrap: anywhere; }
+.ms-sheet strong { color: #033D60; }
+.ms-choices legend { margin-bottom: 6px; font-weight: 600; }
+.ms-choices label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border: 1px solid #CDD4DC;
+  padding: 10px 12px;
+  margin-top: 6px;
+  border-radius: 11px;
+  cursor: pointer;
+  scroll-margin-block: 18px 130px;
+}
+.ms-choices label[data-selected=true] {
+  background: var(--navy-pale);
+  color: #033D60;
+  border-color: #49656C;
+}
+.ms-choices label[data-locked=true] { color: #49656C; cursor: not-allowed; }
+.ms-choices label span { min-width: 0; }
+.ms-choices small { display: block; margin-top: 3px; }
+.ms-save {
+  background: white;
+  padding-block: 10px;
+  border-top: 1px solid #CDD4DC;
+  gap: 6px;
+}
+.ms-save > span { text-align: center; }
+.ms-save button { min-height: 48px; }
+@media (min-height: 510px) {
+  .ms-save:not(:has([role=alert])) { position: sticky; bottom: -1rem; }
+}
+@media (hover: hover) {
+  .ms-row:hover { background: var(--navy-pale); }
+  .ms-choices label[data-locked=false]:hover { border-color: #033D60; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ms-choices label { transition: background-color 140ms ease-out, border-color 140ms ease-out; }
+}

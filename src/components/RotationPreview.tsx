@@ -5,6 +5,7 @@ import { propose, type RotationRules } from '@/lib/autoRoster'
 import { draftWarnings, firstSaturday, rehearsal, usesMonthlyPair } from '@/lib/draft'
 import { rehearsalOwner } from '@/lib/autoPorta'
 import { serviceLabel } from '@/lib/services'
+import type { ServiceAccess } from '@/lib/serviceAccess'
 import { fmt, label } from '@/lib/logic'
 import { panelNames, type Roster } from '@/types/draft'
 
@@ -12,21 +13,22 @@ type Props = {
   roster: Roster
   previous?: Roster
   rules?: RotationRules
+  access?: ServiceAccess
   busy: boolean
   failure: string
   save: (value: Roster) => void
   close: () => void
 }
 
-export default function RotationPreview({roster, previous, rules, busy, failure, save, close}: Props) {
+export default function RotationPreview({roster, previous, rules, access, busy, failure, save, close}: Props) {
   const [includeCalendar, setCalendar] = useState(!roster.generated)
   const { plan, error } = useMemo(() => {
     try {
-      return { plan: propose(roster,previous,rules,includeCalendar) }
+      return { plan: propose(roster,previous,rules,includeCalendar,access) }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'Confira as regras e o cadastro da equipe.' }
     }
-  }, [roster,previous,rules,includeCalendar])
+  }, [roster,previous,rules,includeCalendar,access])
 
   const team = roster.team
   const heading = panelNames[team] + ' · ' + label(roster.month + '-01')
@@ -46,7 +48,7 @@ export default function RotationPreview({roster, previous, rules, busy, failure,
       {result.reserve && <strong>{team==='som'?'Extras':'Dupla do mês'} · {result.reserve}</strong>}
       <div className="jp-plan">
         {result.rows.map(row=>{
-          const owner=team==='porta' && row.service===rehearsal ? rehearsalOwner(row,rules?.porta??[],result.blocks) : ''
+          const owner=team==='porta' && row.service===rehearsal ? rehearsalOwner(row,rules?.porta??[],result.blocks,access) : ''
           return <div key={row.id}>
             <strong>{fmt(row.date).slice(0,5)} · {serviceLabel(row.service)}</strong>
             <span className="muted">{row.time||'Horário a confirmar'}</span>

@@ -1,18 +1,19 @@
 import { RJM, RJM_DESCRIPTION, serviceKey } from '@/lib/services'
+import { serviceTitle } from '@/lib/serviceAccess'
 import { useState } from 'react'
 import { Modal } from './Shared'
 import { daysOf } from '@/lib/calendar'
 import { services, shifts, type Shift } from '@/types/model'
 import type { Restriction,Roster } from '@/types/draft'
 
-type Props = {roster:Roster;initial:Restriction;busy:boolean;close:()=>void;save:(value:Restriction|null)=>Promise<void>}
-export default function PrivateRestriction({roster,initial,busy,close,save}:Props) {
+type Props = {roster:Roster;custom?:string[];initial:Restriction;busy:boolean;close:()=>void;save:(value:Restriction|null)=>Promise<void>}
+export default function PrivateRestriction({roster,custom=[],initial,busy,close,save}:Props) {
   const [item,set]=useState(initial)
   const [remove,confirm]=useState(false)
   const [failure,error]=useState('')
   const existing=roster.blocks.some(b=>b.id===item.id)
   const days=daysOf(roster.month+'-01')
-  const options=[...new Set([...services,...roster.rows.map(r=>r.service),item.service].filter(Boolean).map(serviceKey))]
+  const options=[...new Set([...services,...custom,...roster.rows.map(r=>r.service),item.service].filter(Boolean).map(serviceKey))]
   async function send(value:Restriction|null){
     error('')
     try { await save(value) } catch { error('Não foi possível salvar. Confira a conexão ou recarregue se editou em outro aparelho.') }
@@ -39,7 +40,7 @@ export default function PrivateRestriction({roster,initial,busy,close,save}:Prop
         const service=e.target.value
         set({...item,service,shift:service===RJM?'morning':item.shift})
       }}>
-        <option value="">Todos os serviços</option>{options.map(n=><option key={n} value={n}>{n}</option>)}
+        <option value="">Todos os serviços</option>{options.map(n=><option key={n} value={n}>{serviceTitle(custom.find(s=>serviceKey(s)===n)??n)}</option>)}
       </select></label>
       {item.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
       <p className="muted">Só você vê este registro. Ele não aparece na imagem da escala.</p>

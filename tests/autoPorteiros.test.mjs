@@ -24,6 +24,40 @@ function roster(...rows) {
 }
 const names = row => row.slots.map(s => s.name)
 
+test('porteiros sem o serviço não entram no ciclo do dia, no reforço, no ensaio ou na dupla', () => {
+  const team = 'porteiros'
+  const rows = [worship('2027-02-01'),worship('2027-02-04'),
+    {...worship('2027-02-07'),service:'Ensaio local + culto'}, rjm('2027-02-07'),
+    newService(team,'2027-02-09',true),worship('2027-02-14')]
+  const access = {team,custom:[],members:[
+    {name:'S1',services:['R.J.M.']}, {name:'Q1',services:['Culto','Culto extra']},
+    {name:'Reforço',services:[]},{name:'D2',services:['Culto']},
+  ]}
+  const draft = roster(...rows)
+  const issues = fillPorteiros(draft,undefined,rules(),access)
+  assert.deepEqual(names(rows[0]),['S3','S4','','S2'])
+  assert.deepEqual(names(rows[1]),['Q3','Q4','Q1','Q2',''])
+  assert.deepEqual(names(rows[2]),['D4','D1','','D3','Fixo'])
+  assert.deepEqual(names(rows[4]),['','Q1'])
+  assert.deepEqual(names(rows[5]),['D1','D2','D3','D4','Fixo'])
+  assert.match(issues.join(), /S1 sem habilitação para Culto extra/)
+  assert.match(issues.join(), /Q1 sem habilitação para R.J.M./)
+  assert.equal(draft.reserve,'')
+  draft.reserve = 'S1 e Q1'
+  rows[0].slots[2].name='S1'
+  assert.match(fillPorteiros(draft,undefined,rules(),access).join(), /S1 sem habilitação para Culto/)
+  assert.equal(draft.reserve,'S1 e Q1')
+  assert.equal(rows[0].slots[2].name,'S1')
+})
+
+test('a reserva de extras exige habilitação mesmo antes de haver serviço datado', () => {
+  const draft = roster(rjm('2027-02-14'))
+  const access = {team:'porteiros',custom:[],members:[{name:'S1',services:['R.J.M.']}]}
+  const warnings = fillPorteiros(draft,undefined,rules(),access)
+  assert.equal(draft.reserve,'')
+  assert.match(warnings.join(), /S1 sem habilitação para Culto extra/)
+})
+
 test('os três ciclos avançam separadamente, sem usar as datas adjacentes do Excel duas vezes', () => {
   const previous = { ...roster(worship('2027-02-01'), worship('2027-02-04')), month: '2027-01' }
   const calendar = roster(worship('2027-02-14'), worship('2027-02-07'), worship('2027-02-01'), worship('2027-02-04'))

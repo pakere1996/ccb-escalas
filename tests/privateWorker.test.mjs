@@ -275,3 +275,88 @@ test('dias confirmados no Som exigem o cadastro correto e não afetam a base ou 
   assert.deepEqual((await (await call(bucket,path)).json()).soundDays,soundDays)
   assert.equal((await call(bucket,'/api/draft/porta/2027-01','PUT',create,{...roster('porta'),soundDays})).status,400)
 })
+
+const serviceDefaults = ['Culto', 'R.J.M.', 'Ensaio local', 'Reunião de encarregados', 'Mocidade', 'Culto extra']
+const settings = team => ({
+  team, custom: ['Reunião de oração'],
+  members: [{name:'Pessoa Á', services:[...serviceDefaults, 'Reunião de oração']}, {name:'Pessoa B', services:[]}],
+})
+
+test('tipos de serviço e escolhas individuais persistem por equipe, fora dos rascunhos', async () => {
+  const bucket = mock()
+  const saved = await call(bucket, path, 'PUT', create, roster())
+  for (const team of [...teams, 'organistas']) {
+    const url = '/api/services/' + team
+    assert.equal((await call(bucket, url)).status, 404)
+    const data = settings(team)
+    const first = await call(bucket, url, 'PUT', create, data)
+    assert.equal(first.status, 200)
+    const read = await call(bucket, url, 'GET', owner)
+    const revision = read.headers.get('X-CCB-Version')
+    assert.ok(revision)
+    assert.equal(revision, first.headers.get('ETag'))
+    assert.deepEqual(await read.json(), data)
+    assert.equal((await call(bucket, url, 'PUT', create, data)).status, 412)
+    const headers = {...editor, 'If-Match':revision}
+    const edited = {...data, members:[{name:'Pessoa Á', services:[data.custom[0]]}]}
+    const second = await call(bucket, url, 'PUT', headers, edited)
+    assert.equal(second.status, 200)
+    assert.notEqual(second.headers.get('X-CCB-Version'), revision)
+    assert.equal((await call(bucket, url, 'PUT', headers, data)).status, 412)
+    assert.deepEqual(await (await call(bucket, url)).json(), edited)
+  }
+  const original = await call(bucket, path)
+  assert.equal(original.headers.get('ETag'), saved.headers.get('ETag'))
+  assert.deepEqual(await original.json(), roster())
+  assert.equal((await call(bucket, '/api/base')).status, 404)
+  assert.equal((await call(bucket, '/api/rotations')).status, 404)
+})
+
+test('o cadastro de serviços exige identificação, origem, editor e versão como o rascunho', async () => {
+  const bucket = mock()
+  const data = settings('som')
+  const url = '/api/services/som'
+  for (const invalid of ['/api/services', '/api/services/x', url + '/2027-01', url + '.json']) {
+    assert.equal((await call(bucket, invalid, 'PUT', create, data)).status, 404)
+  }
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.equal((await call(bucket, url, method, create, data)).status, 405)
+  }
+  for (const headers of [initial, {...create, Origin:'null'}, {...create, 'X-CCB-Editor':'0'},
+    {...create, 'oai-authenticated-user-id':''}, {...create, 'Sec-Fetch-Site':'cross-site'}]) {
+    assert.equal((await call(bucket, url, 'PUT', headers, data)).status, 403)
+  }
+  assert.equal((await call(bucket, url, 'PUT', editor, data)).status, 428)
+  assert.equal((await call(bucket, url, 'PUT', {...editor, 'If-Match':'*'}, data)).status, 400)
+  assert.equal((await call(bucket, url, 'PUT', {...create, 'Content-Type':'text/plain'}, data)).status, 415)
+  assert.equal((await call(bucket, url, 'PUT', create, ' '.repeat(1024*1024 + 1))).status, 413)
+  assert.equal(bucket.files.size, 0)
+})
+
+test('o cadastro recusa aliases, combinações, duplicações e habilitações fora do catálogo', async () => {
+  const bucket = mock()
+  const url = '/api/services/porta'
+  const data = {team:'porta', custom:[], members:[]}
+  const first = await call(bucket, url, 'PUT', create, data)
+  assert.equal(first.status, 200)
+  const update = {...editor, 'If-Match':first.headers.get('X-CCB-Version')}
+  const who = {name:'Pessoa Á', services:[]}
+  const limit = Array.from({length:48}, (_,i) => 'Tipo ' + i)
+  limit[0] = 'Á'.repeat(80)
+  const reserved = [...serviceDefaults, 'RJM', 'r. j. m.', 'Reuniao de Jovens e Menores (R.J.M.)',
+    'Ensaio local + culto', 'Ensaio/Culto Oficial', 'Ensaio local e culto', 'CULTO OFICIAL', 'Outro',
+    'REUNIÃO DOS ENCARREGADOS', 'ENCARREGADOS', 'Reunião de mocidade', 'Ensaio']
+  for (const invalid of [
+    'not JSON', roster('porta'), settings('som'), {...data,month:'2027-03'}, {team:'porta', custom:[]},
+    ...reserved.map(name => ({...data, custom:[name]})),
+    ...[null, [''], ['  '], ['\u0000'], ['Visita + culto'], ['Visita\nlocal'], ['X'.repeat(81)],
+      ['Oração', 'oracao'], ['Visita', 'VISITA'], [...limit, 'Mais']].map(custom => ({...data, custom})),
+    ...[null, [null], [{...who,name:''}], [{...who,name:'X'.repeat(161)}], [{...who,role:'admin'}],
+      [who, {...who, name:'pessoa a'}], [{...who,services:null}], [{...who,services:['RJM']}],
+      [{...who,services:['Culto','Culto']}], [{...who,services:['Visita']}]].map(members => ({...data, members})),
+  ]) assert.equal((await call(bucket, url, 'PUT', update, invalid)).status, 400)
+  assert.deepEqual(await (await call(bucket, url)).json(), data)
+  const max = {...data, custom:limit, members:[{name:'N'.repeat(160), services:[...serviceDefaults, ...limit]}]}
+  assert.equal((await call(bucket, url, 'PUT', update, max)).status, 200)
+  assert.deepEqual(await (await call(bucket, url)).json(), max)
+})

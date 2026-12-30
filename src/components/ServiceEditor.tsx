@@ -4,6 +4,7 @@ import { Modal } from '@/components/Shared'
 import { daysOf, isDate } from '@/lib/calendar'
 import { isBlocked, newService, sundayMeeting } from '@/lib/draft'
 import { soundRjmWarning } from '@/lib/autoSom'
+import { allowsService, serviceTitle, serviceWarning, type ServiceAccess } from '@/lib/serviceAccess'
 import { isSunday, RJM, RJM_DESCRIPTION, RJM_TIME, serviceKey, serviceLabel } from '@/lib/services'
 import { fmt, label } from '@/lib/logic'
 import { posts } from '@/lib/reference'
@@ -14,23 +15,25 @@ import { panelNames as teamNames } from '@/types/draft'
 type Props = {
   roster: Roster
   soundRjm?: string[]
+  access?: ServiceAccess
   initial: ServiceRow
   busy: boolean
   close: () => void
   save: (row: ServiceRow | null) => Promise<void>
 }
 
-export default function ServiceEditor({ roster, initial, soundRjm, busy, close, save }: Props) {
+export default function ServiceEditor({ roster, initial, soundRjm, access, busy, close, save }: Props) {
   const [row, setRow] = useState(initial)
   const [removing, setRemoving] = useState(false)
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
   const sending = useRef(false)
-  const [custom, setCustom] = useState(!services.includes(initial.service) || initial.service === 'Outro')
+  const types = [...services.filter(s=>s!=='Outro'), ...(access?.custom ?? []), 'Outro']
+  const [custom, setCustom] = useState(!types.some(s=>serviceKey(s)===serviceKey(initial.service)) || initial.service === 'Outro')
   const service = serviceKey(row.service)
   const meeting = service === RJM
-  const choices = meeting && soundRjm ? soundRjm : roster.people
-  const rjmWarning = soundRjmWarning(row, soundRjm)
+  const choices = (meeting && soundRjm ? soundRjm : roster.people).filter(name=>allowsService(access,name,service))
+  const eligibilityIssue = soundRjmWarning(row,soundRjm) || serviceWarning(row,access)
   const editing = roster.rows.some(r => r.id === initial.id)
   const locked = busy || pending
   const days = daysOf(roster.month + '-01')
@@ -51,7 +54,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, busy, close, 
   const time = row.time.trim().split(/\s*\/\s*/).map(t => t.replace(/^(\d):/, '0$1:')).join(' / ')
   const invalid = !isDate(row.date) || !days.includes(row.date) ? 'Escolha uma data de ' + label(days[0]) + '.'
     : !row.service.trim() ? 'Informe o serviço.'
-    : rjmWarning ? rjmWarning + ' Escolha outra integrante ou deixe a vaga em aberto.'
+    : eligibilityIssue ? eligibilityIssue + ' Escolha outro nome ou deixe a vaga em aberto.'
     : time && !time.split(' / ').every(t => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))
       ? 'Use o formato 19:30 ou 17:00 / 19:30. Se o horário ainda não estiver definido, deixe em branco.' : ''
   const other = roster.rows.filter(r => r.id !== initial.id && r.date === row.date)
@@ -96,7 +99,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, busy, close, 
             setCustom(value === 'Outro')
             changeService(value === 'Outro' ? '' : value)
           }}>
-            {services.map(s => <option key={s} value={s}>{s}</option>)}
+            {types.map(s => <option key={s} value={serviceKey(s)}>{serviceTitle(s)}</option>)}
           </select>
         </label>
         {custom && <label className="field">Nome do serviço
@@ -104,6 +107,10 @@ export default function ServiceEditor({ roster, initial, soundRjm, busy, close, 
             onChange={e => changeService(e.target.value)} onBlur={() => patch({ service })}/>
         </label>}
         {meeting && <p className="muted text-sm">{RJM_DESCRIPTION}</p>}
+        {access && service && !choices.length && <p className="notice" role="status">
+          {types.some(s=>serviceKey(s)===service) ? 'Nenhum integrante habilitado. Confira a seleção em Equipe → Por serviço.'
+            : 'Para escolher integrantes, cadastre este serviço em Equipe → Novo tipo.'}
+        </p>}
         <div className="grid2">
           <label className="field">Data
             <input type="date" required min={days[0]} max={days[days.length - 1]} value={row.date}
@@ -137,7 +144,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, busy, close, 
             <label className="field">Integrante do posto {index + 1}
               <select value={slot.name} onChange={e => changeSlot(index, { name: e.target.value })}>
                 <option value="">Vaga em aberto</option>
-                {slot.name && !choices.includes(slot.name) && <option value={slot.name} disabled={!!rjmWarning}>{slot.name} · conferir cadastro</option>}
+                {slot.name && !choices.includes(slot.name) && <option value={slot.name} disabled={!!eligibilityIssue}>{slot.name} · conferir cadastro</option>}
                 {choices.map(name => <option key={name}>{name}</option>)}
               </select>
             </label>
