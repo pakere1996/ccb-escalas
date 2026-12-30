@@ -1,0 +1,68 @@
+# Banco da primeira etapa
+
+A migração [20261229000100_ccb_etapa1.sql](migrations/20261229000100_ccb_etapa1.sql) cria nove tabelas públicas com prefixo `ccb_` e funções internas em `ccb_private`. O [schema.sql](schema.sql) é a fotografia histórica do protótipo. Não o execute como parte da primeira etapa.
+
+## Teste isolado
+
+Na raiz do repositório, com Node 24 e as dependências instaladas, execute
+
+```sh
+node --test supabase/tests/database.test.mjs
+```
+
+O teste cria PostgreSQL em memória com PGlite. Usa duas congregações fictícias, simula somente a identidade da sessão e os papéis do Supabase e testa as consultas como `authenticated` e `anon`. Também importa a demonstração do cliente, realiza edições e testa uma instalação com as tabelas históricas. O teste não usa chaves, SMTP, tráfego de rede ou o banco ativo. PostgREST, sessão real, convites e entrega de códigos precisam de verificação separada no ambiente de homologação.
+
+## Antes de qualquer aplicação externa
+
+1. Identifique o projeto e compare tabelas, colunas, funções, gatilhos de Auth, políticas, privilégios, dependências e histórico de migrações. Prepare uma cópia de segurança e ensaie a restauração em ambiente isolado. Verifique também se outros consumidores usam as tabelas antigas.
+2. Em um projeto vazio de homologação, aplique apenas a migração acima. Se as sete tabelas históricas forem detectadas pelas assinaturas conhecidas, a migração **revoga o acesso da API antiga** para `anon`, `authenticated` e `PUBLIC`. Os dados e usuários permanecem intactos. Uma estrutura antiga divergente pode interromper a transação para revisão. Não há conversão implícita de perfis, permissões ou escalas.
+3. O protótipo tinha um gatilho `on_auth_user_created` que exige `full_name` nos metadados e e-mail presente. A nova migração não o cria, altera ou apaga. Se ele existir, valide a criação de contas com esses dados em homologação. Antes de usar um fluxo que omita esses dados, trate esse gatilho em migração específica do ambiente. As autorizações do aplicativo nunca são inferidas de metadados editáveis.
+4. Mantenha `ccb_private` fora dos esquemas expostos. A aplicação usa a URL do projeto e a chave pública do cliente. Não coloque credenciais privilegiadas no navegador, Git, logs ou arquivos de exemplo. Confira o isolamento com contas separadas e a revogação após o fim de um vínculo antes de introduzir dados reais.
+
+## Cadastro inicial
+
+Um operador autorizado cria a primeira conta de teste no Supabase Auth e confere seu UUID. Em banco novo, execute uma única vez, como proprietário, substituindo o UUID e o nome fictícios. Se o UUID não existir em `auth.users`, a chave estrangeira reverte a instrução inteira.
+
+```sql
+with unidade as (
+  insert into public.ccb_orgs (name) values ('Jardim Presidente') returning id
+)
+insert into public.ccb_people (org_id, user_id, name, admin)
+select id, '00000000-0000-4000-8000-000000000001'::uuid, 'Responsável de teste', true
+from unidade returning org_id, id;
+```
+
+Para uma congregação já cadastrada, reutilize o respectivo `org_id` em vez de criá-la novamente. Configure `VITE_CCB_ORG_ID` para identificar a congregação da instalação, especialmente se uma conta tiver vínculos em mais de uma. Esse filtro não concede permissões.
+
+Para os próximos integrantes, crie o cadastro local e associe apenas o UUID da conta Auth cuja identidade já foi conferida. Um administrador autorizado pode vincular a conta no painel. Quando o operador precisar fazer a associação pelo banco, use os três identificadores verificados e confira que uma única linha voltou. Os valores aqui são fictícios.
+
+```sql
+update public.ccb_people
+set user_id = '00000000-0000-4000-8000-000000000002'::uuid
+where org_id = '00000000-0000-4000-8000-000000000003'::uuid
+  and id = '00000000-0000-4000-8000-000000000004'::uuid
+  and user_id is null
+returning id;
+```
+
+O vínculo com Auth não envia convite. A comunicação externa de acesso fica fora da instalação do banco. Conceda equipe, grau ou gestão apenas dentro do escopo aprovado. Para reativação da mesma equipe ou do mesmo grau, atualize o vínculo existente. Há uma linha por pessoa e equipe e uma por pessoa e grau. As datas ou estados anteriores permanecem no histórico.
+
+## O que a API permite
+
+| Vínculo | Acesso |
+| --- | --- |
+| Visitante ou conta inativa | Sem leitura operacional ou escrita. |
+| Integrante com vínculo vigente | Cadastro e vínculos próprios, restrições e respostas mensais próprias. |
+| Gestor de equipe | Também lê, na equipe autorizada, cadastro dos integrantes, respostas, restrições, referências e serviços aprovados que incluam a equipe. |
+| Ministério | Registra avisos e consulta os próprios comunicados desse grau ativo. Pode corrigir os pendentes ou devolvidos para ajuste e reenviá-los. |
+| Administração | Mesmas ações no próprio grau, com origem distinta e vigência independente. |
+| Administrador do aplicativo | Gerencia a congregação sob sua responsabilidade, revisa avisos, lê o histórico e pode registrar respostas assistidas. Outro administrador deve alterar seu próprio nível de acesso. |
+
+- As permissões são avaliadas no momento da operação. A gestão depende de vínculo vigente no dia local de Goiânia. Verificar a data da escala separadamente. Nenhum grau atribui equipe ou gestão. O mesmo serviço aprovado aparece uma vez, com sua lista de equipes. Marcar uma duplicata conserva os dois relatos. A restrição de unicidade evita duas aprovações para serviço, data, horário e local iguais na mesma congregação.
+- Os bloqueios aceitam data, intervalo inclusivo, recorrência semanal e primeiro ou último fim de semana. Exceções ficam em `excluded`. Alterações que mudam os dias efetivos, turno, serviço ou incerteza marcam as competências afetadas para revisão. Confirmar de novo reaproveita o par vínculo e mês.
+- A referência da escala tem uma linha por congregação, equipe e mês. A importação conserva a versão, as ressalvas e as designações normalizadas. Não enviar o arquivo do Excel inteiro. O histórico registra o ator e os estados anterior e posterior, sem copiar UUID de login, observações livres do aviso, designações completas ou ressalvas. Alterações de manutenção sem sessão podem ter autor nulo. O histórico tem acesso restrito e sua retenção deve ser definida antes do uso real.
+- Os clientes não recebem permissão de exclusão. Encerrar vigência, inativar um cadastro e cancelar um aviso são operações diferentes de remover os dados. Os alertas são calculados com os dados visíveis ao usuário. Não há escrita nas planilhas, disparos de mensagens nem agendamentos no banco.
+
+## Reversão ensaiada
+
+Interrompa gravações e valide a cópia de segurança. O [script de reversão](rollback/20261229000100_ccb_etapa1.sql) retira as tabelas da API, preserva os dados em `ccb_archive_20261229000100`, desativa os gatilhos de usuário dessas tabelas e arquiva as funções. Falha em vez de sobrescrever um arquivo anterior. Os acessos legados permanecem fechados. Não há restauração automática de permissões, de integrações ou do histórico do gerenciador de migrações. Antes de uma reativação real, planeje a restauração e confira o histórico de versões. Reaplicar a migração cria tabelas vazias, sem utilizar os dados arquivados.

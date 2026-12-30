@@ -26,4 +26,9 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  // shadcn ships single-extends aliases and exports variants with its components.
+  { files: ["src/components/ui/**/*.{ts,tsx}"], rules: {
+    "@typescript-eslint/no-empty-object-type": ["error", {allowInterfaces:"with-single-extends"}],
+    "react-refresh/only-export-components": ["warn",{allowConstantExport:true,allowExportNames:["badgeVariants","buttonVariants","useFormField","navigationMenuTriggerStyle","useSidebar","toggleVariants"]}],
+  } },
 );

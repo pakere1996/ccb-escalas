@@ -1,0 +1,86 @@
+// Imported only by Vite's loopback development mode, without Supabase credentials.
+// This database is destroyed on refresh. All accounts and assignments are fictitious.
+import { PGlite, type Transaction } from '@electric-sql/pglite'
+import migration from '../../supabase/migrations/20261229000100_ccb_etapa1.sql?raw'
+import { tableKeys } from '@/types/database'
+import { type Data, type Workspace, teams } from '@/types/model'
+import { addMonth } from './calendar'
+import { monthOf } from './logic'
+import { today } from './calendar'
+import type { Mutation } from './mutation'
+
+const names=['Ana Modelo','Caio Exemplo','Bia Teste','Luís Piloto','Rita Exemplo','Daniel Modelo','Eva Teste','Pedro Exemplo']
+const roles=['Administrador do aplicativo','Ministério','Administração','Gestor de Som','Integrante de Som','Porteiros','Irmãs da Porta','Integrante de Som']
+const key=(i:number)=>'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')
+const org=key(500)
+const person=(i:number)=>key(i+100)
+const member=(i:number)=>key(i+200)
+const grade=(i:number)=>key(i+300)
+export const accounts=names.map((name,i)=>({name:name+' · '+roles[i],id:'demo-'+i}))
+async function start(){
+  const pg=new PGlite()
+  await pg.exec("create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to authenticated;")
+  await pg.exec(migration)
+  await pg.query('insert into ccb_orgs values ($1,$2)',[org,'Jardim Presidente'])
+  for(let i=0;i<names.length;i++){
+    await pg.query('insert into auth.users values ($1)',[key(i)])
+    await pg.query('insert into ccb_people (id,org_id,user_id,name,admin) values ($1,$2,$3,$4,$5)',[person(i),org,key(i),names[i],i===0])
+    if (i===1||i===2) {
+      await pg.query('insert into ccb_grades(id,org_id,person_id,grade) values ($1,$2,$3,$4)',[grade(i),org,person(i),i===1?'ministerio':'administracao'])
+    } else {
+      await pg.query("insert into ccb_memberships(id,org_id,person_id,team,manager,starts_on) values ($1,$2,$3,$4,$5,'2020-01-01')",[member(i),org,person(i),i===5?'porteiros':i===6?'porta':'som',i===3])
+    }
+  }
+  const month=addMonth(monthOf(today()),1)
+  const date=(day:string)=>month.slice(0,8)+day
+  await pg.query("insert into ccb_blocks(org_id,membership_id,starts_on,ends_on,shift) values ($1,$2,$3,$4,'night')",[org,member(4),date('12'),date('14')])
+  await pg.query("insert into ccb_confirmations(org_id,membership_id,month) values ($1,$2,$3)",[org,member(4),month])
+  await pg.query("insert into ccb_snapshots(org_id,team,month,version,assignments) values ($1,'som',$2,'Exemplo local',$3)",[org,month,JSON.stringify([{membership_id:member(4),service:'Culto',date:date('12'),post:'Oficial',shift:'night'}])])
+  for(const i of [1,2]){
+    await pg.query("select set_config('request.jwt.claim.sub',$1,false)",[key(i)])
+    await pg.query("insert into ccb_reports(org_id,grade_id,grade,person_id,date,time,service,location,teams,teams_known) values ($1,$2,$3,$4,$5,$6,$7,'Jardim Presidente',array['som'],true)",[org,grade(i),i===1?'ministerio':'administracao',person(i),date(i===1?'09':'22'),i===1?'14:00':null,i===1?'Reunião de encarregados':'Culto extra'])
+  }
+  return pg
+}
+let database: Promise<PGlite> | undefined
+async function asUser<T>(account:string,work:(tx:Transaction)=>Promise<T>) {
+  const i=accounts.findIndex(a=>a.id===account)
+  if(i<0) throw new Error('Conta de teste inválida')
+  const pg=await (database??=start())
+  return pg.transaction(async tx=>{
+    await tx.exec('set local role authenticated')
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[key(i)])
+    return work(tx)
+  })
+}
+export const readDemo=(account:string):Promise<Workspace>=>asUser(account,async tx=>{
+  const data={} as Data
+  for(const t of tableKeys){
+    const {rows}=await tx.query<{item:unknown}>('select to_jsonb(t) as item from ccb_'+t+' t order by '+(t==='audit'?'created_at desc limit 200':'id'))
+    Object.assign(data,{[t]:rows.map(r=>r.item)})
+  }
+  const me=data.people.find(p=>p.user_id===key(accounts.findIndex(a=>a.id===account))&&p.active)
+  if(!me) throw Error('Acesso inativo')
+  return {data,me,org:'Jardim Presidente'}
+})
+export async function writeDemo(account:string,op:Mutation) {
+  return asUser(account,async tx=>{
+    const name='ccb_'+op.table
+    const cols=Object.keys(op.payload)
+    if(!tableKeys.includes(op.table)||cols.some(k=>!/^[a-z_]+$/.test(k))) throw Error('Operação inválida')
+    const from='jsonb_populate_record(null::'+name+', $1::jsonb) as incoming'
+    const values=cols.map(c=>'incoming.'+c).join(',')
+    const args=[JSON.stringify(op.payload)]
+    let sql:string
+    if(op.kind==='update'){
+      args.push(op.id)
+      sql='update '+name+' as dest set ('+cols+') = row('+values+') from '+from+' where dest.id=$2'
+      if(op.version){ args.push(op.version);sql+=' and dest.updated_at=$3' }
+    }else{
+      sql='insert into '+name+' ('+cols+') select '+values+' from '+from
+      if(op.kind==='upsert') sql+=' on conflict ('+op.conflict+') do update set '+cols.map(c=>c+'=excluded.'+c).join(',')
+    }
+    const result=await tx.query(sql+' returning 1 as saved',args)
+    if(result.rows.length!==1) throw Error('Registro indisponível')
+  })
+}

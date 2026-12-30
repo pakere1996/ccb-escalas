@@ -1,188 +1,56 @@
-# CCB Escalas - Sistema de Gerenciamento de Escalas
+# CCB Escalas
 
-Sistema completo para gerenciamento de escalas de músicos, cantores e equipe técnica para congregações da CCB.
+Aplicativo da CCB Jardim Presidente para coletar disponibilidades e comunicar serviços extras. A primeira etapa atende **Som**, **Irmãs da Porta** e **Porteiros**. Cada equipe tem seus próprios vínculos, respostas e calendário. As datas e os horários seguem Goiânia (`America/Sao_Paulo`).
 
-## 🚀 Tecnologias
+A escala oficial continua no Excel e a divulgação pelo WhatsApp segue manual. O aplicativo não monta nem publica escalas e não altera as planilhas ou as automações existentes.
 
-- **Frontend**: React 18 + TypeScript + Vite
-- **Styling**: Tailwind CSS + shadcn/ui
-- **Backend**: Supabase (PostgreSQL + Auth + Realtime)
-- **State Management**: TanStack Query (React Query)
-- **Forms**: React Hook Form + Zod
-- **Drag & Drop**: @dnd-kit
-- **Notifications**: Sonner
-- **Icons**: Lucide React
-- **Routing**: React Router v6
+## Executar a simulação local
 
-## 📋 Funcionalidades
+Use Node.js 24 e pnpm. Para iniciar sem credenciais, deixe `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` ausentes tanto no ambiente quanto nos arquivos `.env*`. Na raiz do projeto, execute
 
-### Para Membros
-- Visualizar eventos agendados
-- Ver sua escala em cada evento
-- Confirmar/recusar participação
-- Indicar disponibilidade
-- Receber notificações
-
-### Para Líderes
-- Criar e editar eventos
-- Montar escalas com drag-and-drop
-- Aplicar modelos de escala pré-definidos
-- Gerenciar status dos escalados
-- Visualizar disponibilidade da equipe
-
-### Para Administradores
-- Todas as funcionalidades de líder
-- Gerenciar usuários e permissões
-- Criar modelos de escala reutilizáveis
-- Visualizar estatísticas do sistema
-
-## 🛠️ Setup Local
-
-### Pré-requisitos
-- Node.js 18+
-- Conta no Supabase
-
-### Instalação
-
-```bash
-# Clone o repositório
-git clone https://github.com/seu-user/ccb-escalas.git
-cd ccb-escalas
-
-# Instale dependências
-npm install
-
-# Configure variáveis de ambiente
-cp .env.example .env
-# Edite .env com suas credenciais do Supabase
-
-# Execute o schema SQL no Supabase SQL Editor
-# (arquivo: supabase/schema.sql)
-
-# Inicie o servidor de desenvolvimento
-npm run dev
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm dev
 ```
 
-### Configuração do Supabase
+1. Abra o endereço local informado pelo Vite, normalmente `http://127.0.0.1:8080`.
+2. Confira o aviso **Simulação local · dados fictícios**. Se tiver saído da conta, clique em **Abrir demonstração local**. Se a tela pedir e-mail, confira as variáveis de ambiente e reinicie o servidor.
+3. Use o seletor no topo da página para alternar entre contas fictícias. Faça os testes na mesma aba. Recarregar a página apaga as alterações da simulação.
 
-1. Crie um projeto no [Supabase](https://supabase.com)
-2. Vá em **Settings > API** e copie:
-   - Project URL → `VITE_SUPABASE_URL`
-   - anon public key → `VITE_SUPABASE_ANON_KEY`
-3. No **SQL Editor**, execute o conteúdo de `supabase/schema.sql`
-4. Em **Authentication > Settings**, configure:
-   - Site URL: `http://localhost:5173` (dev) ou sua URL de produção
-   - Redirect URLs: adicione sua URL de produção
+A demonstração funciona somente no servidor de desenvolvimento em endereço de loopback. O banco roda em memória no navegador com PGlite. Use apenas dados fictícios, inclusive nos arquivos de teste.
 
-## 📁 Estrutura do Projeto
+## Fluxos para conferir
 
-```
-src/
-├── components/
-│   ├── ui/              # Componentes shadcn/ui (não editar)
-│   ├── Providers.tsx    # Providers globais (Query, Auth, Toast)
-│   └── made-with-dyad.tsx
-├── contexts/
-│   └── AuthContext.tsx  # Contexto de autenticação
-├── hooks/
-│   ├── useSupabase.ts   # Hooks para queries/mutations do Supabase
-│   └── use-mobile.tsx
-├── lib/
-│   ├── supabase.ts      # Cliente Supabase
-│   └── utils.ts         # Utilitários (cn, etc.)
-├── pages/
-│   ├── Index.tsx        # Redirect para login/dashboard
-│   ├── Login.tsx        # Página de login
-│   ├── Register.tsx     # Página de cadastro
-│   ├── Dashboard.tsx    # Dashboard principal
-│   ├── Events.tsx       # Lista de eventos
-│   ├── EventDetail.tsx  # Detalhe do evento + escala (drag-drop)
-│   ├── Profile.tsx      # Perfil do usuário
-│   ├── Admin.tsx        # Painel admin
-│   └── NotFound.tsx     # 404
-├── types/
-│   └── database.ts      # Tipos TypeScript do banco
-├── App.tsx              # Rotas e providers
-├── main.tsx             # Entry point
-└── globals.css          # Estilos globais + Tailwind
+| Perfil | O que experimentar |
+| --- | --- |
+| Integrante | Em **Meu mês**, selecione a equipe e o mês. Registre, altere ou cancele restrições por data, período, turno ou serviço. Teste também datas futuras, recorrências, restrições sem data final, exceções e situações a confirmar. Confirme o mês e confira se uma alteração posterior pede revisão. |
+| Ministério ou Administração | Em **Serviços extras**, informe um serviço, a data, o horário quando conhecido e as equipes envolvidas. Acompanhe o comunicado e os pedidos de ajuste. |
+| Gestor de equipe | Em **Visão da equipe**, consulte o calendário e filtre respostas, pendências e revisões. Confira possíveis conflitos com a referência mensal e alertas sobre extras aprovados. |
+| Administrador do aplicativo | Gerencie cadastros, vínculos e permissões. Registre respostas assistidas, revise os comunicados, aprove ou solicite ajustes e acompanhe o histórico. |
+
+**Ministério e Administração são graus distintos.** Cada comunicado identifica o grau de origem. Nenhum desses graus concede automaticamente permissão para aprovar serviços ou consultar as indisponibilidades de outras pessoas.
+
+## Conferência com o Excel
+
+O administrador pode importar uma referência `ccb-escala/v1` gerada pelo [extrator local do Excel](tools/excel/README.md). Confira a equipe, o mês, a versão e os avisos na prévia antes de confirmar. Nomes ambíguos ou sem vínculo válido na data impedem a importação.
+
+Os alertas comparam as indisponibilidades e os extras aprovados com a última referência importada. Mudanças no Excel exigem nova leitura. Horários desconhecidos e lacunas de cobertura exigem conferência manual. A ausência de alertas não garante que todos os postos estejam cobertos.
+
+O administrador também pode exportar `ccb-disponibilidade/v1` por equipe e mês para futura integração com o Codex. O JSON inclui nomes, identificadores, respostas, restrições por data e extras aprovados. Mantenha o arquivo em local privado, fora do repositório. Não há envio automático.
+
+## Arquitetura
+
+- `src/pages` e `src/components` compõem a interface em React, TypeScript e Tailwind CSS, servida pelo Vite.
+- `src/lib` reúne regras de calendário, disponibilidade, conferência de designações e acesso aos dados. Os tipos compartilhados ficam em `src/types`.
+- `supabase` contém a migração PostgreSQL e os testes das políticas de acesso por linha (RLS). As permissões consideram a congregação, a equipe e o vínculo da pessoa. Consulte o [guia do banco e das permissões](supabase/README.md).
+
+## Testes
+
+```sh
+pnpm test
+pnpm check
 ```
 
-## 🗄️ Banco de Dados
+`pnpm test` executa os testes da aplicação e do banco em memória. `pnpm check` reúne verificação de tipos, lint, testes e build. Os [testes do extrator em Python](tools/excel/README.md#testes) são independentes.
 
-### Tabelas Principais
-
-| Tabela | Descrição |
-|--------|-----------|
-| `profiles` | Perfil estendido do usuário (nome, papel, instrumento, voz) |
-| `events` | Eventos (ensaios, cultos, eventos especiais, reuniões) |
-| `event_assignments` | Escalas: quem faz o quê em cada evento |
-| `scale_templates` | Modelos reutilizáveis de escala |
-| `scale_positions` | Posições dentro de um modelo |
-| `notifications` | Notificações do sistema |
-| `availabilities` | Disponibilidade dos membros por evento |
-
-### Papéis (Roles)
-
-- **admin**: Acesso total ao sistema
-- **leader**: Gerencia eventos e escalas
-- **member**: Visualiza eventos e sua própria escala
-
-## 🎨 Personalização
-
-### Cores (Tailwind)
-Edite `tailwind.config.ts` e `src/globals.css` para alterar o tema de cores.
-
-### Componentes shadcn/ui
-Os componentes em `src/components/ui/` são gerados pelo shadcn/ui. Para personalizar:
-1. Copie o componente para `src/components/` (fora de ui/)
-2. Faça as alterações necessárias
-3. Atualize os imports
-
-## 📦 Build para Produção
-
-```bash
-npm run build
-```
-
-Os arquivos otimizados serão gerados em `dist/`.
-
-## 🚀 Deploy
-
-### Vercel (Recomendado)
-1. Conecte o repositório no Vercel
-2. Adicione as variáveis de ambiente
-3. Deploy automático
-
-### Netlify
-1. Conecte o repositório
-2. Build command: `npm run build`
-3. Publish directory: `dist`
-4. Adicione variáveis de ambiente
-
-## 📝 Scripts Disponíveis
-
-```bash
-npm run dev      # Servidor de desenvolvimento
-npm run build    # Build de produção
-npm run build:dev # Build de desenvolvimento
-npm run lint     # ESLint
-npm run preview  # Preview do build
-```
-
-## 🤝 Contribuindo
-
-1. Fork o projeto
-2. Crie uma branch (`git checkout -b feature/nova-funcionalidade`)
-3. Commit suas mudanças (`git commit -m 'Add: nova funcionalidade'`)
-4. Push para a branch (`git push origin feature/nova-funcionalidade`)
-5. Abra um Pull Request
-
-## 📄 Licença
-
-Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para detalhes.
-
-## 🙏 Agradecimentos
-
-- [Supabase](https://supabase.com) pelo backend incrível
-- [shadcn/ui](https://ui.shadcn.com) pelos componentes elegantes
-- [Dyad](https://dyad.sh) pelo ambiente de desenvolvimento
+Os testes locais simulam a identidade das contas. A autenticação com Supabase Auth, o envio de códigos por e-mail, os convites e o acesso pela API precisam de verificação separada em homologação.
