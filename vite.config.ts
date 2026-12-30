@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import dyadComponentTagger from "@dyad-sh/react-vite-component-tagger";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { fileURLToPath } from "node:url";
 
 export default defineConfig(() => ({
   server: {
@@ -13,6 +14,9 @@ export default defineConfig(() => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // Resolve the ESM entry using Node, including pnpm junctions on Windows.
+      // Keep its WASM and data files next to it without Vite prebundling.
+      "@electric-sql/pglite": fileURLToPath(import.meta.resolve("@electric-sql/pglite")),
     },
   },
 }));
