@@ -5,6 +5,11 @@
 
 @layer base {
   :root {
+    /* Main palette on white. Reserve the secondary palette for states and emphasis. */
+    --navy-pale: rgb(3 61 96 / 6%);
+    --grey-pale: rgb(205 212 220 / 24%);
+    --warning-pale: rgb(255 204 102 / 25%);
+    --alert-pale: rgb(220 60 0 / 13%);
     --background: 0 0% 100%;
     --foreground: 0 3.23% 12.16%;
     --primary: 202.58 93.94% 19.41%;
@@ -17,22 +22,22 @@
     --secondary: 204 48.39% 93.92%;
     --secondary-foreground: var(--primary);
     --muted: 210 37.5% 96.86%;
-    --muted-foreground: 207.86 15.73% 34.9%;
+    --muted-foreground: 192 19.34% 35.49%;
     --accent: var(--secondary);
     --accent-foreground: var(--primary);
-    --destructive: 6.45 63.35% 37.45%;
+    --destructive: var(--foreground);
     --destructive-foreground: var(--background);
-    --input: 207.86 11.02% 49.8%;
-    --ring: 200.84 94.35% 34.71%;
+    --input: var(--muted-foreground);
+    --ring: var(--primary);
     --radius: 0.5rem;
     --sidebar-background: var(--primary);
     --sidebar-foreground: var(--background);
     --sidebar-primary: var(--background);
     --sidebar-primary-foreground: var(--primary);
-    --sidebar-accent: 202.98 59.49% 30.98%;
+    --sidebar-accent: var(--muted-foreground);
     --sidebar-accent-foreground: var(--background);
     --sidebar-border: var(--border);
-    --sidebar-ring: 203.75 73.47% 61.57%;
+    --sidebar-ring: 40 100% 70%;
   }
 
   .dark {
@@ -81,6 +86,6 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: Verdana, Geneva, Tahoma, sans-serif;
+    font-family: "Novarese Std Book", "Novarese Std", Verdana, Geneva, Tahoma, sans-serif;
   }
 }

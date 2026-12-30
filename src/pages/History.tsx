@@ -6,7 +6,7 @@ import { fmt, label, patterns, shortDays, stamp } from '@/lib/logic'
 import { grades, services, shifts, statusText, teamNames, type Audit, type ScreenProps } from '@/types/model'
 
 const entities: Record<string, string> = {
-  ccb_people: 'Cadastros', ccb_memberships: 'Vínculos de equipe', ccb_grades: 'Graus',
+  ccb_exchange: 'Escala e trocas', ccb_people: 'Cadastros', ccb_memberships: 'Vínculos de equipe', ccb_grades: 'Graus',
   ccb_blocks: 'Indisponibilidades', ccb_confirmations: 'Confirmações mensais',
   ccb_reports: 'Serviços extras', ccb_snapshots: 'Referências do Excel',
 }
@@ -70,6 +70,10 @@ function changesOf(item: Audit) {
 function actionOf(item: Audit) {
   const a = item.changes.after ?? {}
   const b = item.changes.before ?? {}
+  if (item.entity === 'ccb_exchange') return lookup({
+    publish: 'Publicação', offer: 'Proposta de troca', accept: 'Troca aceita',
+    decline: 'Troca recusada', cancel: 'Proposta retirada',
+  }, item.action) || 'Escala e trocas'
   if (item.entity === 'ccb_snapshots') return 'Importação'
   if (item.entity === 'ccb_confirmations') return a.needs_review ? 'Revisão necessária' : 'Confirmação'
   if (item.entity === 'ccb_reports' && a.status !== b.status) return lookup(statusText, a.status) || 'Atualização'
@@ -149,7 +153,7 @@ export default function HistoryPage({ data, me }: ScreenProps) {
               </div>
               <ChevronDown className="shrink-0 group-open:rotate-180" size={18} aria-hidden />
             </summary>
-            <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
+            <div className="mt-3 rounded-xl bg-muted p-3 text-sm">
               <p>Registrado por <strong>{actor}</strong></p>
               {subject && <p>{item.entity === 'ccb_reports' ? 'Comunicado de ' : 'Cadastro de '}<strong>{subject}</strong></p>}
               <dl className="mt-2">

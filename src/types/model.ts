@@ -48,5 +48,5 @@ export const grades: Record<Grade,string> = { ministerio:'Ministério', administ
 export const shifts: Record<Shift,string> = { all:'Dia inteiro', morning:'Manhã', afternoon:'Tarde', night:'Noite' }
 export const services = ['Culto','R.J.M.','Ensaio local','Ensaio local + culto','Reunião de encarregados','Mocidade','Culto extra','Outro']
 export const statusText: Record<Report['status'],string> = {
-  pending:'Em revisão', adjust:'Ajuste solicitado', approved:'Confirmado', cancelled:'Cancelado', duplicate:'Duplicado'
+  pending:'Pendente', adjust:'Ajuste solicitado', approved:'Confirmado', cancelled:'Cancelado', duplicate:'Duplicado'
 }

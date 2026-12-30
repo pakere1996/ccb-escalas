@@ -20,11 +20,11 @@ const filters = {
 }
 
 const responseStyles = {
-  pending: 'bg-slate-100 text-slate-700',
-  review: 'bg-orange-100 text-orange-900',
-  maybe: 'bg-amber-100 text-amber-900',
-  limited: 'bg-teal-50 text-teal-900',
-  free: 'bg-emerald-50 text-emerald-900',
+  pending: 'state-wait',
+  review: 'state-alert',
+  maybe: 'state-maybe',
+  limited: 'state-ok',
+  free: 'state-ok',
 }
 
 export default function Admin(props: ScreenProps) {
@@ -112,7 +112,7 @@ export default function Admin(props: ScreenProps) {
         {[[confirmed, 'Confirmaram'], [pending, 'Sem resposta'], [revisit, 'Revisar ou confirmar']].map(([count, text]) =>
           <div key={text} className="min-w-0 border-l-2 border-border pl-2 sm:pl-4">
             <strong className="block text-2xl tabular-nums text-primary sm:text-3xl">{count}</strong>
-            <span className="block break-words text-sm text-slate-600">{text}</span>
+            <span className="block break-words text-sm text-muted-foreground">{text}</span>
           </div>)}
       </div>
       <div>
@@ -139,16 +139,16 @@ export default function Admin(props: ScreenProps) {
           <span className="inline-flex items-center gap-1.5"><i className="dot red"/>Restrição</span>
           <span className="inline-flex items-center gap-1.5"><i className="dot yellow"/>A confirmar</span>
           <span className="inline-flex items-center gap-1.5"><i className="dot green"/>Extra</span>
-          {snapshot && <span className="inline-flex items-center gap-1.5"><i className="dot text-sky-900"/>Escala</span>}
+          {snapshot && <span className="inline-flex items-center gap-1.5"><i className="dot text-primary"/>Escala</span>}
         </div>
         {extras.length > 0 && <div className="line text-sm">
           <span className="muted">Dias com extras</span>
           {[...new Set(extras.map(r => r.date))].map(date =>
-            <button key={date} className="rounded-lg bg-emerald-50 p-2 font-semibold text-teal-900"
+            <button key={date} className="rounded-lg state-ok p-2 font-semibold"
               onClick={() => select(date)}>{fmt(date).slice(0, 5)}</button>)}
         </div>}
         {waiting > 0 && <Link to="/extras" className="text-sm font-semibold text-primary underline underline-offset-4">
-          Comunicados em revisão ou ajuste ({waiting})
+          Serviços a completar ({waiting})
         </Link>}
       </section>
       {day && <section className="panel stack min-w-0" aria-live="polite">
@@ -156,6 +156,7 @@ export default function Admin(props: ScreenProps) {
         {!day.mark && <Empty>Sem restrições ou extras confirmados neste dia.</Empty>}
         {!!day.assignments.length && <div className="stack">
           <h3>Postos da escala de referência</h3>
+          <p className="muted">Esta é a leitura do Excel. As trocas aceitas aparecem na escala publicada do aplicativo.</p>
           {day.assignments.map((a, i) => {
             const link = data.memberships.find(m => m.id === a.membership_id && m.org_id === me.org_id && m.team === team)
             return <div key={i} className="border-l-2 border-primary pl-3">
@@ -164,7 +165,7 @@ export default function Admin(props: ScreenProps) {
             </div>
           })}
         </div>}
-        {day.services.map(r => <div key={r.id} className="rounded-xl bg-teal-50 p-3 text-teal-950">
+        {day.services.map(r => <div key={r.id} className="rounded-xl state-ok p-3">
           <strong className="line"><CalendarPlus2 size={17}/>{r.service}</strong>
           <p className="mt-1 text-sm">{r.time || 'Horário a confirmar'} · {grades[r.grade]}</p>
         </div>)}

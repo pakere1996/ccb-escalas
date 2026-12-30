@@ -279,11 +279,15 @@ create policy write_confirmations on public.ccb_confirmations for all to authent
 create policy read_reports on public.ccb_reports for select to authenticated
   using (ccb_private.may_report(org_id,person_id,grade_id) or ccb_private.is_admin(org_id)
     or (status = 'approved' and ccb_private.manages(org_id,teams)));
+-- Equipes definidas, inclusive nenhuma, permitem agendar diretamente.
+-- O autor pode completar registros antigos e remarcar os próprios serviços.
 create policy create_report on public.ccb_reports for insert to authenticated
-  with check (status = 'pending' and ccb_private.may_report(org_id,person_id,grade_id));
+  with check (ccb_private.may_report(org_id,person_id,grade_id)
+    and status = case when teams_known then 'approved' else 'pending' end);
 create policy revise_report on public.ccb_reports for update to authenticated
-  using (status in ('pending','adjust') and ccb_private.may_report(org_id,person_id,grade_id))
-  with check (status = 'pending' and ccb_private.may_report(org_id,person_id,grade_id));
+  using (status in ('pending','adjust','approved') and ccb_private.may_report(org_id,person_id,grade_id))
+  with check (ccb_private.may_report(org_id,person_id,grade_id)
+    and status = case when teams_known then 'approved' else 'pending' end);
 create policy review_report on public.ccb_reports for update to authenticated
   using (ccb_private.is_admin(org_id)) with check (ccb_private.is_admin(org_id));
 
@@ -382,6 +386,11 @@ begin
         raise exception 'A identidade deste registro não pode ser alterada.';
       end if;
     end loop;
+    -- WITH CHECK só vê a nova linha. Voltar a pendente retiraria o serviço da agenda.
+    if tg_table_name = 'ccb_reports' and previous->>'status' = 'approved'
+       and incoming->>'status' <> 'approved' and not ccb_private.is_admin(new.org_id) then
+      raise exception 'A remarcação deve manter o serviço na agenda.';
+    end if;
   end if;
   if tg_table_name = 'ccb_people' then
     if old.user_id = auth.uid() and (

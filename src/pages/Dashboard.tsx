@@ -1,12 +1,50 @@
 import { useState, type FormEvent } from 'react'
-import { Ban, CalendarClock, Check, CheckCircle2, CirclePlus, PencilLine, RotateCcw, Trash2 } from 'lucide-react'
+import { useExchange } from '@/hooks/useExchange'
+import { Link } from 'react-router-dom'
+import { ArrowLeftRight, Ban, CalendarClock, Check, CheckCircle2, CirclePlus, PencilLine, RotateCcw, Trash2 } from 'lucide-react'
 import { CalendarArt, CalendarGrid, Empty, Modal } from '@/components/Shared'
-import { activeInMonth, applies, daysOf, validateBlock } from '@/lib/calendar'
+import { activeInMonth, applies, daysOf, today, validateBlock } from '@/lib/calendar'
 import { current, describe, fmt, label, monthOf, nameOf, patterns, responseLabels, scope, shortDays, stamp, statusFor } from '@/lib/logic'
-import { services, shifts, teamNames, type Block, type Membership, type ScreenProps } from '@/types/model'
+import { services, shifts, teamNames, type Block, type Membership, type ScreenProps, type Team } from '@/types/model'
 
-type Props = ScreenProps & { member?: Membership }
+type Props = ScreenProps & { member?: Membership; openExchange?: (team: Team, month: string) => void }
 type Editor = { block:Block; create:boolean }
+function TeamActivity(props: Props) {
+  const { agenda, error } = useExchange(props)
+  const pending = agenda?.requests.filter(r => r.incoming && r.status === 'pending').length ?? 0
+  const now = today()
+  const next = agenda?.slots.find(slot => slot.mine && slot.date >= now)
+  return <section className="panel stack">
+    <div className="split">
+      <h2>Minha escala</h2>
+      {pending > 0 && <span className="badge warn" role="status">
+        {pending === 1 ? '1 proposta de troca recebida' : pending + ' propostas de troca recebidas'}
+      </span>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {agenda?.inbox.map(item => <button className="action" key={item.team + item.month}
+      onClick={() => props.openExchange?.(item.team, item.month)}>
+      <ArrowLeftRight/>Responder {item.count === 1 ? 'à proposta' : 'às ' + item.count + ' propostas'} de {teamNames[item.team]} · {label(item.month)}
+    </button>)}
+    {next && <div>
+      <strong>{next.date === now ? 'Hoje' : 'Próxima data'} · {fmt(next.date)}</strong>
+      <p>{next.service} · {next.post} · {next.shift === 'all' ? 'Turno a conferir' : shifts[next.shift]}</p>
+    </div>}
+    {agenda && !agenda.published_at && <p className="muted">A escala deste mês ainda não foi publicada.</p>}
+    <Link className={pending ? 'action' : 'secondary'} to="/escala">
+      <ArrowLeftRight/>{pending ? 'Responder proposta' : 'Ver escala e combinar trocas'}
+    </Link>
+    {!!agenda?.extras.length && <div>
+      <h3>Serviços extras da equipe</h3>
+      <ul className="divide-y">{agenda.extras.map((event, i) => <li className="py-2" key={i}>
+        <strong>{fmt(event.date)} · {event.time || 'Horário a confirmar'}</strong>
+        <p>{event.service}{event.location && ' · ' + event.location}</p>
+      </li>)}</ul>
+      <p className="muted">Um serviço marcado não é uma designação. Confira suas datas na escala publicada.</p>
+    </div>}
+  </section>
+}
+
 export default function Dashboard(props:Props) {
   const {data,me,team,month,busy,save}=props
   const member=props.member??data.memberships.find(m=>m.person_id===me.id&&m.team===team)
@@ -15,7 +53,10 @@ export default function Dashboard(props:Props) {
   const [confirm,setConfirm]=useState(false)
   const [selected,pick]=useState('')
   if(!member || (me.id!==member.person_id&&!me.admin)) return <Empty>Sem vínculo disponível.</Empty>
-  if(!activeInMonth(member,month))return <Empty>Seu vínculo com esta equipe não inclui este mês.</Empty>
+  if(!activeInMonth(member,month))return <div className="stack">
+    <Empty>Seu vínculo com esta equipe não inclui este mês.</Empty>
+    {!props.member && <TeamActivity {...props}/>}
+  </div>
   const all=data.blocks.filter(b=>b.membership_id===member.id&&!b.cancelled).sort((a,b)=>a.starts_on.localeCompare(b.starts_on))
   const days=daysOf(month).filter(d=>current(member,d))
   const visible=all.filter(b=>activeInMonth(b,month))
@@ -48,6 +89,7 @@ export default function Dashboard(props:Props) {
         </div>
       </div><CalendarArt/>
     </div>
+    {!props.member && <TeamActivity {...props}/>}
     <div className="grid2">
       <section className="panel stack">
         <div className="split"><h2>Meu calendário</h2><span className="badge">{marked.length} {marked.length===1?'dia marcado':'dias marcados'}</span></div>

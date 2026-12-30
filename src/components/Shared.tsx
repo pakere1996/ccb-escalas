@@ -1,13 +1,16 @@
 import { useContext, useEffect, useRef, type ReactNode } from 'react'
 import { Content } from '@radix-ui/react-dialog'
 import { ConnectionContext } from '@/hooks/useSupabase'
-import { CalendarCheck2, ChevronLeft, ChevronRight, CircleHelp, X, WifiOff, RefreshCw } from 'lucide-react'
+import logo from '@/ccb.png'
+import { ChevronLeft, ChevronRight, CircleHelp, X, WifiOff, RefreshCw } from 'lucide-react'
 import { Dialog,DialogClose,DialogPortal,DialogOverlay,DialogHeader,DialogTitle,DialogDescription } from '@/components/ui/dialog'
 import { addMonth, daysOf } from '@/lib/calendar'
 import { label, shortDays } from '@/lib/logic'
 
 export function Brand() {
-  return <div className="brand"><span><CalendarCheck2 size={25}/></span>CCB Escalas</div>
+  return <div className="brand">
+    <img src={logo} width="568" height="288" alt="Congregação Cristã no Brasil"/>
+  </div>
 }
 export function ConnectionNotice() {
   const state = useContext(ConnectionContext)
@@ -90,16 +93,16 @@ export function CalendarGrid({month,cell,select,selected}:{month:string;cell:(da
 export function CalendarArt(){
   return <svg aria-hidden="true" className="art" viewBox="0 0 230 175" fill="none">
     <circle cx="125" cy="90" r="79" fill="#CDD4DC"/>
-    <circle cx="188" cy="33" r="19" fill="#80A9BF"/>
-    <path d="M48 140Q13 127 18 88Q48 93 48 140M48 140Q32 97 68 73Q81 108 48 140M174 147Q174 100 220 84Q225 128 174 147" fill="#5C8BA8"/>
+    <circle cx="188" cy="33" r="19" fill="#98CDBD"/>
+    <path d="M48 140Q13 127 18 88Q48 93 48 140M48 140Q32 97 68 73Q81 108 48 140M174 147Q174 100 220 84Q225 128 174 147" fill="#5DB196"/>
     <g transform="rotate(-9 117 88)">
-      <rect x="53" y="38" width="137" height="111" rx="13" fill="#87ADC5"/>
+      <rect x="53" y="38" width="137" height="111" rx="13" fill="#49656C"/>
       <rect x="48" y="34" width="137" height="110" rx="13" fill="white"/>
       <path d="M48 48Q48 34 61 34H172Q185 34 185 47V65H48Z" fill="#033D60"/>
       <path d="M80 25V44M151 25V44" stroke="#201E1E" strokeWidth="8" strokeLinecap="round"/>
-      {[0,1,2,3].map(x=>[0,1,2].map(y=><rect key={x+'-'+y} x={66+27*x} y={76+20*y} width="17" height="12" rx="3" fill={(x+y)%4===0?'#5C8BA8':'#CDD4DC'}/>))}
+      {[0,1,2,3].map(x=>[0,1,2].map(y=><rect key={x+'-'+y} x={66+27*x} y={76+20*y} width="17" height="12" rx="3" fill={(x+y)%4===0?'#49656C':'#CDD4DC'}/>))}
     </g>
-    <circle cx="174" cy="128" r="30" fill="#033D60" stroke="#E8F1F7" strokeWidth="4"/>
+    <circle cx="174" cy="128" r="30" fill="#033D60" stroke="#FFFFFF" strokeWidth="4"/>
     <path d="m162 128 8 8 16-17" stroke="white" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>
   </svg>
 }

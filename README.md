@@ -1,8 +1,8 @@
 # CCB Escalas
 
-Aplicativo da CCB Jardim Presidente para coletar disponibilidades e comunicar serviços extras. A primeira etapa atende **Som**, **Irmãs da Porta** e **Porteiros**. Cada equipe tem seus próprios vínculos, respostas e calendário. As datas e os horários seguem Goiânia (`America/Sao_Paulo`).
+Aplicativo da CCB Jardim Presidente para que cada integrante informe as próprias indisponibilidades e combine trocas após a publicação da escala. A primeira etapa atende **Som**, **Irmãs da Porta** e **Porteiros**. Cada equipe tem seus próprios vínculos, respostas e calendário. As datas e os horários seguem Goiânia (`America/Sao_Paulo`).
 
-A escala oficial continua no Excel e a divulgação pelo WhatsApp segue manual. O aplicativo não monta nem publica escalas e não altera as planilhas ou as automações existentes.
+A escala oficial continua no Excel e a divulgação pelo WhatsApp segue manual. No piloto, publicar no aplicativo cria uma versão separada para a equipe. As trocas aceitas alteram essa versão, sem gravar no Excel ou enviar mensagens. A conciliação com a escala oficial precisa estar definida antes do uso real.
 
 ## Executar a simulação local
 
@@ -26,11 +26,24 @@ Para conectar uma instalação de testes, siga a [conferência antes da homologa
 | Perfil | O que experimentar |
 | --- | --- |
 | Integrante | Em **Meu mês**, selecione a equipe e o mês. Registre, altere ou cancele restrições por data, período, turno ou serviço. Teste também datas futuras, recorrências, restrições sem data final, exceções e situações a confirmar. Confirme o mês e confira se uma alteração posterior pede revisão. |
-| Ministério ou Administração | Em **Serviços extras**, informe um serviço, a data, o horário quando conhecido e as equipes envolvidas. Acompanhe o comunicado e os pedidos de ajuste. |
+| Ministério ou Administração | Em **Serviços extras**, informe um serviço, a data, o horário quando conhecido e as equipes envolvidas. Marque ou remarque seu próprio serviço. Com as equipes definidas, o agendamento é direto. Se ainda estiverem indefinidas, volte ao registro para completá-lo. |
 | Gestor de equipe | Em **Visão da equipe**, consulte o calendário e filtre respostas, pendências e revisões. Confira possíveis conflitos com a referência mensal e alertas sobre extras aprovados. |
-| Administrador do aplicativo | Gerencie cadastros, vínculos e permissões. Registre respostas assistidas, revise os comunicados, aprove ou solicite ajustes e acompanhe o histórico. |
+| Administrador do aplicativo | Gerencie cadastros, vínculos e permissões. Publique uma referência de teste, acompanhe o histórico e corrija exceções. |
 
-**Ministério e Administração são graus distintos.** Cada comunicado identifica o grau de origem. Nenhum desses graus concede automaticamente permissão para aprovar serviços ou consultar as indisponibilidades de outras pessoas.
+**Ministério e Administração são graus distintos.** Cada comunicado identifica o grau de origem. Nenhum desses graus concede acesso às indisponibilidades de outras pessoas. O autor pode remarcar o próprio serviço com o mesmo grau ativo. A mudança não designa nem transfere alguém de data.
+
+## Um link e contas individuais
+
+Em um ambiente publicado com HTTPS e Supabase configurado, o administrador encontra o endereço comum em **Meu perfil**. O link não inclui identidade, sessão ou dados de convite. Cada participante entra com a própria conta já vinculada. Em **Meu mês**, informe as restrições com antecedência e confirme a disponibilidade. A data de uma troca só muda quando o outro participante aceita a proposta.
+
+## Testar publicação e trocas
+
+1. Na simulação local, use a conta de administrador. Em **Escala e trocas**, confira a referência fictícia do Som no mês seguinte e confirme a publicação. A importação de uma referência sozinha não libera o acesso dos integrantes.
+2. Alterne para **Rita Exemplo**. Em **Escala e trocas**, proponha o dia 19 pelo dia 26. A proposta não altera nenhuma designação.
+3. Alterne para **Pedro Exemplo** e abra a mesma equipe e mês. Confira as duas datas. Aceite ou recuse a proposta. Enquanto aguarda, quem enviou pode retirá-la.
+4. Confira os próprios dias, a escala publicada e o histórico. Se uma restrição incompatível entrar entre a proposta e o aceite, a troca deve ficar bloqueada sem alteração parcial.
+
+O piloto aceita apenas duas datas futuras na mesma equipe e competência, com serviço, turno e posto iguais. A versão publicada é independente da referência usada em **Visão da equipe**. Uma nova importação não substitui uma publicação. O piloto bloqueia republicação e não garante todas as regras de rodízio, habilitação individual e espaçamento. Verifique essas regras em homologação antes de liberar trocas reais. Em **Meu mês**, o destinatário vê um atalho para responder mesmo se a proposta for de outro mês ou outra equipe em que atua. Uma proposta pendente expira no dia do primeiro serviço e deixa de bloquear a data futura. A tela consulta os pedidos enquanto está aberta. Não há notificações externas.
 
 ## Conferência de estrutura e serviços
 
@@ -55,6 +68,14 @@ O administrador pode importar uma referência `ccb-escala/v1` gerada pelo [extra
 Os alertas comparam as indisponibilidades e os extras aprovados com a última referência importada. Mudanças no Excel exigem nova leitura. Horários desconhecidos e lacunas de cobertura exigem conferência manual. A ausência de alertas não garante que todos os postos estejam cobertos.
 
 O administrador também pode exportar `ccb-disponibilidade/v1` por equipe e mês para futura integração com o Codex. O JSON inclui nomes, identificadores, respostas, restrições por data e extras aprovados. Mantenha o arquivo em local privado, fora do repositório. Não há envio automático.
+
+## Identidade visual
+
+O aplicativo usa o [logotipo preto do site da Congregação Cristã no Brasil](https://congregacaocristanobrasil.org.br/assets/images/logo-ccb-light.png) em arquivo local, sem mudanças. A imagem fica sobre branco, com margem livre, na entrada e no menu. O cabeçalho compacto usa o nome do aplicativo separado para preservar o tamanho e a proporção do logotipo.
+
+A referência é a [cópia pública do Manual de Identidade Visual de dezembro de 2022](https://pt.scribd.com/document/816982065/MANUAL-de-Identidade-Visual-CCB-nos-Meios-Digitais-Rev-04), revisão 04. As cores principais são branco, preto, cinza e azul escuro. As cores auxiliares e suas transparências identificam estados e avisos. A interface solicita Novarese Std Book instalada no aparelho e usa Verdana como primeira alternativa. Nenhum arquivo de fonte acompanha o projeto.
+
+Antes da publicação, conferir a revisão vigente, a margem do logotipo no original e a disponibilidade de uma versão licenciada da fonte para a web. Testar a interface com e sem a fonte em telas pequenas, inclusive com texto ampliado.
 
 ## Arquitetura
 

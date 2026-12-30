@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { createServer } from 'vite'
 import { addMonth, today } from '../src/lib/calendar.ts'
@@ -20,15 +21,21 @@ test('Vite resolve a simulação e React mostra as telas de cada perfil com dado
     const client = await server.transformRequest('/src/lib/demo.ts')
     assert.match(client.code, /pglite/)
     const { accounts, readDemo, writeDemo } = await server.ssrLoadModule('/src/lib/demo.ts')
+    const { default: Login } = await server.ssrLoadModule('/src/pages/Login.tsx')
+    const login = renderToStaticMarkup(h(Login, { start: () => {} }))
+    assert.match(login, /<img [^>]*alt="Congregação Cristã no Brasil"/)
+    assert.match(login, /<h1\b[^>]*>CCB Escalas<\/h1>/)
     const month = addMonth(monthOf(today()), 1)
     const render = async (page, index, team = 'som') => {
       const { default: Component } = await server.ssrLoadModule('/src/pages/' + page + '.tsx')
       const workspace = await readDemo(accounts[index].id)
-      return renderToStaticMarkup(h(MemoryRouter, {}, h(Component, { ...workspace, month, team, busy: false })))
+      return renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() },
+        h(MemoryRouter, {}, h(Component, { ...workspace, month, team, busy: false }))))
     }
     for (const [index, team] of [[4, 'som'], [5, 'porteiros'], [6, 'porta']]) {
       const html = await render('Dashboard', index, team)
       assert.match(html, /Minhas restrições/)
+      assert.match(html, /Ver escala e combinar trocas/)
       assert.match(html, /Informar indisponibilidade/)
       assert.doesNotMatch(html, /Resposta assistida/)
     }
@@ -36,13 +43,13 @@ test('Vite resolve a simulação e React mostra as telas de cada perfil com dado
       const html = await render('Events', index)
       assert.ok(html.includes(title))
       assert.ok(!html.includes(other))
-      assert.match(html, /Informar serviço extra/)
-      assert.doesNotMatch(html, /Revisar</)
+      assert.match(html, /Marcar serviço extra/)
+      assert.doesNotMatch(html, /Corrigir</)
     }
     const review = await render('Events', 0)
     assert.match(review, /Caio Exemplo/)
     assert.match(review, /Bia Teste/)
-    assert.match(review, /Revisar/)
+    assert.match(review, /Corrigir/)
     const adminPage = await render('Admin', 0)
     assert.match(adminPage, /Calendário da equipe/)
     assert.match(adminPage, /Postos da escala de referência/)

@@ -13,7 +13,7 @@ type Props = ScreenProps & {
 
 function Warnings({ items }: { items: string[] }) {
   if (!items.length) return null
-  return <details className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+  return <details className="rounded-xl state-maybe p-3 text-sm">
     <summary className="cursor-pointer font-semibold">Avisos da leitura ({items.length})</summary>
     <ul className="mt-2 max-h-48 list-disc space-y-2 overflow-y-auto pl-5">
       {items.map((notice, i) => <li key={i}>{notice}</li>)}
@@ -53,7 +53,7 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
   }
 
   return <div className="space-y-2">
-    <label className="secondary relative cursor-pointer focus-within:ring-2 focus-within:ring-teal-800">
+    <label className="secondary relative cursor-pointer focus-within:ring-2 focus-within:ring-primary">
       <FileUp size={17}/>{loading ? 'Lendo arquivo…' : 'Importar referência'}
       <input type="file" accept=".json,application/json" disabled={busy || loading} className="sr-only"
         aria-label="Importar referência" onChange={event => {
@@ -63,7 +63,7 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
         }}/>
     </label>
     <p className="muted text-sm">Use o JSON gerado pelo extrator local. A planilha permanece no Excel.</p>
-    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+    {error && <p role="alert" className="text-sm text-foreground">{error}</p>}
     {preview && <Modal title="Conferir a referência" onClose={() => { if (!busy) setPreview(null) }}>
       <div className="stack min-w-0">
         <div>
@@ -107,16 +107,16 @@ export default function ReferencePanel(props: Props) {
       <Warnings items={snapshot.warnings}/>
     </div> : <Empty>Falta a referência do Excel para {teamNames[team]} em {label(month)}.</Empty>}
     {snapshot && flags.length > 0 && <div>
-      <h3 className="line text-red-800"><ShieldAlert size={18}/>Conflitos e dúvidas ({flags.length})</h3>
+      <h3 className="line text-foreground"><ShieldAlert size={18}/>Conflitos e dúvidas ({flags.length})</h3>
       <ul className="divide-y">{flags.map((a, i) => <li key={i} className="split py-3 text-sm">
         <div><strong>{fmt(a.date)} · {a.name}</strong>
           <p className="muted">{a.service} · {a.post} · {a.shift === 'all' ? 'Turno a conferir' : shifts[a.shift]}</p>
         </div>
-        <span className="rounded-lg bg-rose-50 px-2 py-1 font-semibold text-rose-900">{a.reason}</span>
+        <span className="rounded-lg state-alert px-2 py-1 font-semibold">{a.reason}</span>
       </li>)}</ul>
     </div>}
     {gaps.length > 0 && <div>
-      <h3 className="line text-amber-900"><TriangleAlert size={18}/>Serviços extras a conferir ({gaps.length})</h3>
+      <h3 className="line text-foreground"><TriangleAlert size={18}/>Serviços extras a conferir ({gaps.length})</h3>
       <ul className="divide-y">{gaps.map(({ r, message }) => <li className="py-3 text-sm" key={r.id}>
         <strong>{fmt(r.date)} · {r.service} · {r.time || 'Horário a confirmar'}</strong>
         <p>{message}</p>

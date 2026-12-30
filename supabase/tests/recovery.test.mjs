@@ -50,7 +50,7 @@ async function seed(db) {
   for (const n of [ministry, administration]) {
     await asUser(db, n)
     await db.query(`insert into ccb_reports(org_id,grade_id,person_id,grade,date,service,teams,teams_known)
-      select org_id,id,person_id,grade,'2027-01-08','Extra','{som}',true from ccb_grades`)
+      select org_id,id,person_id,grade,'2027-01-08','Extra','{}',false from ccb_grades`)
   }
   await db.exec('reset role')
 }
@@ -110,12 +110,16 @@ test('Recuperação local preserva dados, permissões por linha e gatilhos', asy
     assert.deepEqual(await rows('update ccb_blocks set cancelled=true returning id'), [])
   })
 
-  await t.test('Cada grau vê o próprio comunicado e não pode aprová-lo', async () => {
+  await t.test('Cada grau completa o próprio serviço sem acessar os demais após recuperar o banco', async () => {
     for (const [n, grade] of [[ministry, 'ministerio'], [administration, 'administracao']]) {
       await asUser(db, n)
       assert.deepEqual(await rows('select grade,person_id from ccb_reports'), [{ grade, person_id: person(n) }])
       assert.deepEqual(await visible(), [])
       await assert.rejects(rows("update ccb_reports set status='approved'"), { code: '42501' })
+      const scheduled = await rows(`update ccb_reports set teams='{som}', teams_known=true,
+        date='2027-01-${n === ministry ? '08' : '09'}', status='approved' returning grade, status`)
+      assert.deepEqual(scheduled, [{ grade, status: 'approved' }])
+      await assert.rejects(rows("update ccb_reports set status='cancelled'"))
     }
   })
 

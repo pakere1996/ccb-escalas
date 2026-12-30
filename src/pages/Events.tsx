@@ -11,9 +11,9 @@ import EventDetail from './EventDetail'
 const searchKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 
 function dateBadge(date: string, localDay: string, tomorrow: string) {
-  if (date < localDay) return <Badge variant="outline" className="text-slate-600">Passado</Badge>
+  if (date < localDay) return <Badge variant="outline" className="text-muted-foreground">Passado</Badge>
   if (date === localDay) return <Badge>Hoje</Badge>
-  return <Badge variant="outline" className="border-sky-200 bg-sky-50 text-primary">
+  return <Badge variant="outline" className="border-border bg-secondary text-primary">
     {date === tomorrow ? 'Amanhã' : 'Próximo'}
   </Badge>
 }
@@ -30,7 +30,7 @@ export default function Events(props: ScreenProps){
   const reports = data.reports.filter(r => r.org_id === me.org_id)
 
   function canEdit(r: Report) {
-    return me.admin || (me.id === r.person_id && (r.status === 'pending' || r.status === 'adjust') &&
+    return me.admin || (me.id === r.person_id && ['pending', 'adjust', 'approved'].includes(r.status) &&
       origins.some(g => g.id === r.grade_id && g.grade === r.grade))
   }
 
@@ -52,8 +52,8 @@ export default function Events(props: ScreenProps){
   }).sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || a.date.localeCompare(b.date))
   return <div className="stack">
     <div className="split">
-      <p className="muted">{me.admin?'Revise os comunicados antes de incluir serviços na agenda.':origins.length?'Acompanhe os comunicados e os pedidos de ajuste.':'Serviços confirmados para sua equipe.'}</p>
-      {origins.length>0&&<button className="action" onClick={()=>setEditor({})}><CalendarPlus2/>Informar serviço extra</button>}
+      <p className="muted">{origins.length?'Marque serviços extras e remarque os que você cadastrou.':me.admin?'Acompanhe a agenda e corrija serviços quando necessário.':'Serviços marcados para sua equipe.'}</p>
+      {origins.length>0&&<button className="action" onClick={()=>setEditor({})}><CalendarPlus2/>Marcar serviço extra</button>}
     </div>
     <div className="panel stack">
       <label className="field">Buscar por serviço, local ou orientação
@@ -76,7 +76,7 @@ export default function Events(props: ScreenProps){
           {Object.entries(statusText).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       </div>
       <div className="split">
-        <p role="status" className="text-sm font-semibold text-primary">{result.length} {result.length === 1 ? 'comunicado' : 'comunicados'}</p>
+        <p role="status" className="text-sm font-semibold text-primary">{result.length} {result.length === 1 ? 'serviço' : 'serviços'}</p>
         {(search || filterType || grade || status || period !== 'month') && <button className="text-button" onClick={() => {
           setSearch('')
           setFilterType('')
@@ -92,13 +92,13 @@ export default function Events(props: ScreenProps){
         return <article key={r.id} className="record stack">
           <div className="split"><div className="line"><h2>{r.service}</h2>
             <span className={'badge '+(r.status==='approved'?'ok':r.status==='pending'||r.status==='adjust'?'warn':'')}>{statusText[r.status]}</span></div>
-            {editable&&<button className="secondary" onClick={()=>setEditor({initial:r})}><Pencil/>{me.admin?'Revisar':'Editar comunicado'}</button>}
+            {editable&&<button className="secondary" onClick={()=>setEditor({initial:r})}><Pencil/>{me.admin?'Corrigir':r.status==='approved'?'Remarcar':'Completar'}</button>}
           </div>
           <div className="line muted">{r.status !== 'cancelled' && r.status !== 'duplicate' && dateBadge(r.date, localDay, tomorrow)}<span className="line"><AlarmClock/>{fmt(r.date)} · {r.time||'Horário a confirmar'}</span>
             <span className="line"><MapPin/>{r.location||'Local a confirmar'}</span></div>
           <div className="line">{!r.teams_known?'Equipes a definir':r.teams.length?r.teams.map(t=><span key={t} className="badge">{teamNames[t]}</span>):'Nenhuma equipe necessária'}</div>
           {r.details&&<p>{r.details}</p>}
-          {me.admin&&!['duplicate','cancelled'].includes(r.status)&&similar(reports,r).length>0&&<p className="line notice"><AlertCircle/>Há outro relato semelhante. Confira antes de confirmar.</p>}
+          {me.admin&&!['duplicate','cancelled'].includes(r.status)&&similar(reports,r).length>0&&<p className="line notice"><AlertCircle/>Há outro serviço semelhante. Confira se são eventos diferentes.</p>}
           <small className="muted">{grades[r.grade]} {me.admin||author?' · '+nameOf(data,r.person_id):''} · Atualizado em {stamp(r.updated_at)}</small>
         </article>
       })}

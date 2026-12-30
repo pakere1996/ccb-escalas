@@ -42,7 +42,7 @@ function PersonForm({ person, me, data, busy, save, onSaved }: PersonFormProps) 
       <input required maxLength={120} value={draft.name} autoComplete="off"
         onChange={e => setDraft({ ...draft, name: e.target.value })} />
     </label>
-    {duplicate && <p className="text-amber-800" role="status">Já há um nome semelhante. Confira se são pessoas diferentes.</p>}
+    {duplicate && <p className="state-maybe p-2" role="status">Já há um nome semelhante. Confira se são pessoas diferentes.</p>}
     {self ? <p className="muted">Você pode corrigir seu nome. Seu acesso de administrador está protegido.</p>
       : <>
         <label className="line">
@@ -65,7 +65,7 @@ function PersonForm({ person, me, data, busy, save, onSaved }: PersonFormProps) 
               onChange={e => setDraft({ ...draft, user_id: e.target.value || null })} />
           </label>
         </details>
-        {badId ? <p className="text-red-700" role="alert">{badId}</p> :
+        {badId ? <p className="text-foreground" role="alert">{badId}</p> :
           !userId && <p className="muted">Sem conta vinculada, o convite fica pendente e a pessoa não pode entrar.</p>}
         {confirmAccess && <label className="flex items-start gap-2" key={[userId, draft.active, draft.admin].join('/')}>
           <input type="checkbox" required />
@@ -105,7 +105,7 @@ function Links({ person, data, busy, save }: LinksProps) {
           onChange={e => setMember({ ...member, ends_on: e.target.value || null })} />
       </label>
     </div>
-    {invalid && <p role="alert" className="text-red-700">O último dia deve ser igual ou posterior à entrada.</p>}
+    {invalid && <p role="alert" className="text-foreground">O último dia deve ser igual ou posterior à entrada.</p>}
     <label className="line">
       <input type="checkbox" checked={member.manager}
         onChange={e => setMember({ ...member, manager: e.target.checked })} />

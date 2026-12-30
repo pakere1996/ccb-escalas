@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ArrowRight, KeyRound, Mail } from 'lucide-react'
 import { supabase, demo } from '@/lib/supabase'
 import { signInByEmail } from '@/lib/signIn'
-import { Brand,CalendarArt } from '@/components/Shared'
+import { Brand } from '@/components/Shared'
 
 export default function Login({start}:{start:(id:string)=>void}){
   const [email,setEmail]=useState('')
@@ -22,7 +22,8 @@ export default function Login({start}:{start:(id:string)=>void}){
     } finally {setBusy(false)}
   }
   return <div className="login"><div className="panel stack">
-    <Brand/><CalendarArt/><h1>Bem-vindo</h1>
+    <Brand/>
+    <h1>CCB Escalas</h1>
     {demo?<button className="action" onClick={()=>start('demo-0')}>Abrir demonstração local</button>:
       !supabase?<p role="alert">A conexão com o Supabase ainda não foi configurada.</p>:
       <form onSubmit={submit} className="stack">

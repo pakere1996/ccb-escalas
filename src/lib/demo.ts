@@ -1,6 +1,7 @@
 // Imported only by Vite's loopback development mode, without Supabase credentials.
 // This database is destroyed on refresh. All accounts and assignments are fictitious.
 import { PGlite, type Transaction } from '@electric-sql/pglite'
+import exchangeMigration from '../../supabase/migrations/20261230000100_ccb_trocas.sql?raw'
 import migration from '../../supabase/migrations/20261229000100_ccb_etapa1.sql?raw'
 import { tableKeys } from '@/types/database'
 import { type Data, type Workspace, teams } from '@/types/model'
@@ -21,6 +22,7 @@ async function start(){
   const pg=new PGlite()
   await pg.exec("create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to authenticated;")
   await pg.exec(migration)
+  await pg.exec(exchangeMigration)
   await pg.query('insert into ccb_orgs values ($1,$2)',[org,'Jardim Presidente'])
   for(let i=0;i<names.length;i++){
     await pg.query('insert into auth.users values ($1)',[key(i)])
@@ -35,7 +37,11 @@ async function start(){
   const date=(day:string)=>month.slice(0,8)+day
   await pg.query("insert into ccb_blocks(org_id,membership_id,starts_on,ends_on,shift) values ($1,$2,$3,$4,'night')",[org,member(4),date('12'),date('14')])
   await pg.query("insert into ccb_confirmations(org_id,membership_id,month) values ($1,$2,$3)",[org,member(4),month])
-  await pg.query("insert into ccb_snapshots(org_id,team,month,version,assignments) values ($1,'som',$2,'Exemplo local',$3)",[org,month,JSON.stringify([{membership_id:member(4),service:'Culto',date:date('12'),post:'Oficial',shift:'night'}])])
+  await pg.query("insert into ccb_snapshots(org_id,team,month,version,assignments) values ($1,'som',$2,'Exemplo local',$3)",[org,month,JSON.stringify([
+    {membership_id:member(4),service:'Culto',date:date('12'),post:'Oficial',shift:'night'},
+    {membership_id:member(4),service:'Culto',date:date('19'),post:'Oficial',shift:'night'},
+    {membership_id:member(7),service:'Culto',date:date('26'),post:'Oficial',shift:'night'},
+  ])])
   for(const i of [1,2]){
     await pg.query("select set_config('request.jwt.claim.sub',$1,false)",[key(i)])
     await pg.query("insert into ccb_reports(org_id,grade_id,grade,person_id,date,time,service,location,teams,teams_known) values ($1,$2,$3,$4,$5,$6,$7,'Jardim Presidente',array['som'],true)",[org,grade(i),i===1?'ministerio':'administracao',person(i),date(i===1?'09':'22'),i===1?'14:00':null,i===1?'Reunião de encarregados':'Culto extra'])
@@ -86,5 +92,18 @@ export async function writeDemo(account:string,op:Mutation) {
     }
     const result=await tx.query(sql+' returning 1 as saved',args)
     if(result.rows.length!==1) throw Object.assign(Error('Registro indisponível'), { code: 'PGRST116' })
+  })
+}
+
+export async function exchangeDemo(user: string, orgId: string, team: string, month: string,
+  action: string, input: Record<string, unknown>) {
+  const account = accounts.find((_, i) => key(i) === user)
+  if (!account) throw new Error('Conta de teste inválida')
+  return asUser(account.id, async tx => {
+    const result = await tx.query<{ agenda: unknown }>(
+      'select public.ccb_exchange($1::uuid,$2::text,$3::date,$4::text,$5::jsonb) as agenda',
+      [orgId, team, month, action, JSON.stringify(input)],
+    )
+    return result.rows[0].agenda
   })
 }
