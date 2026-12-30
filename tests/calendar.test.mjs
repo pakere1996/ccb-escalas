@@ -100,10 +100,13 @@ test('bloqueio pertence ao vínculo e uma dúvida só gera revisão se o turno f
   assert.equal(matches({ ...block, service: 'Culto extra' }, assignment), null)
 })
 
-test('a R.J.M. sem horário não herda o turno do culto', () => {
+test('a R.J.M. de domingo tem turno próprio mesmo nas referências antigas', () => {
   const rjm = { ...assignment, shift: 'all', service: 'R.J.M.' }
   assert.equal(matches({ ...block, service: 'Culto', shift: 'night' }, rjm), null)
-  assert.equal(matches({ ...block, shift: 'night' }, rjm), 'check')
+  assert.equal(matches({ ...block, shift: 'night' }, rjm), null)
+  assert.equal(matches({ ...block, shift: 'morning' }, rjm), 'conflict')
+  assert.equal(matches({ ...block, shift: 'night' }, { ...rjm, date: '2027-01-04' }), 'check')
+  assert.equal(matches({ ...block, shift: 'afternoon' }, { ...rjm, shift: 'afternoon' }), 'conflict')
   assert.equal(matches({ ...block, service: 'R.J.M.' }, rjm), 'conflict')
   assert.equal(matches({ ...block, service: 'R.J.M.' }, assignment), null)
 })

@@ -1,3 +1,4 @@
+import { RJM, RJM_DESCRIPTION, RJM_TIME, serviceLabel } from '@/lib/services'
 import { useRef, useState, type FormEvent } from 'react'
 import { CalendarPlus2, Info } from 'lucide-react'
 import { Modal } from '@/components/Shared'
@@ -59,8 +60,12 @@ export default function EventDetail({data,me,org,month,initial,close,save,busy,o
         <label className="field">Data<input type="date" min="1900-01-01" max="2200-12-31" value={draft.date} required onChange={e=>patch({date:e.target.value})}/></label>
         <label className="field">Horário, se definido<input type="time" value={draft.time||''} onChange={e=>patch({time:e.target.value||null})}/></label>
       </div>
-      <label className="field">Serviço<select value={draft.service} onChange={e=>patch({service:e.target.value})}>
-        {services.map(s=><option key={s}>{s}</option>)}</select></label>
+      <label className="field">Serviço<select value={draft.service} onChange={e=>{
+        const service=e.target.value
+        patch({service,time:!draft.time&&service===RJM?RJM_TIME:draft.time})
+      }}>
+        {services.map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+      {draft.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
       <label className="field">Local<input value={draft.location} maxLength={160} onChange={e=>patch({location:e.target.value})}/></label>
       <fieldset className="stack">
         <label className="field">Equipes necessárias<select value={!draft.teams_known?'unknown':chooseTeams?'some':'none'}
@@ -75,7 +80,7 @@ export default function EventDetail({data,me,org,month,initial,close,save,busy,o
       {correcting&&<label className="field">Situação<select value={draft.status} onChange={e=>patch({status:e.target.value as Report['status']})}>
         {Object.entries(statusText).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
       {duplicates.length>0&&<div className="notice stack"><strong>Confira possíveis duplicidades</strong>
-        {duplicates.map(r=><div key={r.id}>{fmt(r.date)} · {r.time||'A confirmar'} · {r.service} · {grades[r.grade]} · {r.teams.map(t=>teamNames[t]).join(', ')||'Sem equipe indicada'} · {statusText[r.status]}</div>)}
+        {duplicates.map(r=><div key={r.id}>{fmt(r.date)} · {r.time||'A confirmar'} · {serviceLabel(r.service)} · {grades[r.grade]} · {r.teams.map(t=>teamNames[t]).join(', ')||'Sem equipe indicada'} · {statusText[r.status]}</div>)}
         {exactMatch?<p role="alert">Já existe um serviço com estes dados na agenda.</p>:scheduled&&<label className="line"><input type="checkbox" required name="ack" checked={accepted} onChange={e=>ack(e.target.checked)}/>Conferi que são serviços diferentes.</label>}
       </div>}
       {incomplete ? <p role="alert">{chooseTeams?'Selecione pelo menos uma equipe.':'Defina as equipes antes de marcar o serviço.'}</p> :

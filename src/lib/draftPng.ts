@@ -1,3 +1,5 @@
+import { serviceLabel, RJM } from './services'
+import { usesMonthlyPair, serviceOrder } from './draft'
 import type { Roster, ServiceRow } from '../types/draft'
 import { isDate } from './calendar'
 import { label, shortDays } from './logic'
@@ -9,19 +11,12 @@ const font = (size: number, bold = false) =>
   (bold ? '700 ' : '400 ') + size + 'px "Novarese Std Book", Verdana, Arial, sans-serif'
 
 function heading(row: ServiceRow) {
-  const services = row.service.trim().split(/\s*[+/]\s*|\n+/).filter(Boolean)
-  const times = row.time.trim().split(/\s*\/\s*|\n+/).filter(Boolean)
-  const isMeeting = (s: string) => /R\.?\s*J\.?\s*M\.?/i.test(s)
-  // A service may list a single time for the evening worship and also have an R.J.M. post.
-  if (services.length > 1 && services.some(isMeeting) && services.length !== times.length) {
-    const timed = services.filter(s => !isMeeting(s))
-    let i = 0
-    return services.map(s => !isMeeting(s) && timed.length === times.length
-      ? s + ' · ' + times[i++] : s).join(' / ')
-  }
+  const label = serviceLabel(row.service)
+  const services = label.split(' + ')
+  const times = row.time.split(/\s*\/\s*/).filter(Boolean)
   if (services.length === times.length && services.length > 1)
-    return services.map((s, i) => s + ' · ' + times[i]).join('  /  ')
-  return [row.service.trim() || 'Serviço a definir', times.join(' / ')].filter(Boolean).join(' · ')
+    return services.map((s, i) => serviceLabel(s) + ' · ' + times[i]).join('  /  ')
+  return [label || 'Serviço a definir', times.join(' / ')].filter(Boolean).join(' · ')
 }
 
 function lines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
@@ -55,20 +50,26 @@ export async function draftPng(roster: Roster): Promise<Blob> {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Este navegador não conseguiu preparar a imagem.')
-  const rows = [...roster.rows].sort((a, b) => a.date.localeCompare(b.date))
+  const rows = [...roster.rows].sort(serviceOrder)
   const month = label(roster.month + '-01')
   const reserve = roster.team === 'porta' ? '' : roster.reserve.trim()
   const assignments = rows.map(row => {
     const grouped = new Map<string, string[]>()
     for (const slot of row.slots) {
-      const post = slot.post.trim() || 'Posto'
+      const post = row.service === RJM && slot.post === RJM ? 'Responsável' : slot.post.trim() || 'Posto'
       const names = grouped.get(post) ?? []
       names.push(slot.name.trim() || 'A definir')
       grouped.set(post, names)
     }
+    if (usesMonthlyPair(roster.team, row)) grouped.set('Dupla do mês', [reserve || 'A definir'])
     if (!grouped.size) grouped.set('Posto', ['A definir'])
+    const title = heading(row)
+    const available = right - left
     ctx.font = font(36, true)
-    const service = lines(ctx, heading(row), right - left)
+    // Keep the long meeting name and its time together if they fit at 32–36 px.
+    const size = Math.max(32, Math.min(36, Math.floor(36 * available / ctx.measureText(title).width)))
+    ctx.font = font(size, true)
+    const service = lines(ctx, title, available)
     const positions = Array.from(grouped, ([post, names]) => {
       ctx.font = font(30)
       const labels = lines(ctx, post, 283)
@@ -77,7 +78,7 @@ export async function draftPng(roster: Roster): Promise<Blob> {
       return { labels, people, height: Math.max(labels.length, people.length) * 44 }
     })
     const height = 44 + service.length * 46 + positions.reduce((size, p) => size + p.height, 0)
-    return { date: row.date, service, positions, height }
+    return { date: row.date, service, size, positions, height }
   })
   ctx.font = font(38, true)
   const reserveNames = lines(ctx, reserve, width - 80)
@@ -118,7 +119,7 @@ export async function draftPng(roster: Roster): Promise<Blob> {
     ctx.textAlign = 'left'
     let baseline = y + 51
     for (const service of row.service) {
-      write(service, left, baseline, 36, navy, true)
+      write(service, left, baseline, row.size, navy, true)
       baseline += 46
     }
     for (const pos of row.positions) {
@@ -131,7 +132,7 @@ export async function draftPng(roster: Roster): Promise<Blob> {
   }
   if (reserve) {
     rect(0, y, width, height - y, 'rgba(152,205,189,.32)')
-    write(roster.team === 'som' ? 'Responsável pelos extras' : 'Dupla de reserva', 40, y + 52, 32, navy)
+    write(roster.team === 'som' ? 'Responsável pelos extras' : 'Dupla da R.J.M. e cultos extras', 40, y + 52, 32, navy)
     reserveNames.forEach((s, i) => write(s, 40, y + 105 + i * 48, 38, ink, true))
   }
   rect(0, height - 16, width, 16, navy)

@@ -1,3 +1,4 @@
+import { RJM, RJM_DESCRIPTION, serviceKey } from '@/lib/services'
 import { useState } from 'react'
 import { Modal } from './Shared'
 import { daysOf } from '@/lib/calendar'
@@ -11,7 +12,7 @@ export default function PrivateRestriction({roster,initial,busy,close,save}:Prop
   const [failure,error]=useState('')
   const existing=roster.blocks.some(b=>b.id===item.id)
   const days=daysOf(roster.month+'-01')
-  const options=[...new Set([...services,...roster.rows.map(r=>r.service)])]
+  const options=[...new Set([...services,...roster.rows.map(r=>r.service),item.service].filter(Boolean).map(serviceKey))]
   async function send(value:Restriction|null){
     error('')
     try { await save(value) } catch { error('Não foi possível salvar. Confira a conexão ou recarregue se editou em outro aparelho.') }
@@ -34,9 +35,13 @@ export default function PrivateRestriction({roster,initial,busy,close,save}:Prop
       <label className="field">Turno<select value={item.shift} onChange={e=>set({...item,shift:e.target.value as Shift})}>
         {Object.entries(shifts).map(([v,n])=><option key={v} value={v}>{n}</option>)}
       </select></label>
-      <label className="field">Serviço<select value={item.service} onChange={e=>set({...item,service:e.target.value})}>
-        <option value="">Todos os serviços</option>{options.map(n=><option key={n}>{n}</option>)}
+      <label className="field">Serviço<select value={item.service} onChange={e=>{
+        const service=e.target.value
+        set({...item,service,shift:service===RJM?'morning':item.shift})
+      }}>
+        <option value="">Todos os serviços</option>{options.map(n=><option key={n} value={n}>{n}</option>)}
       </select></label>
+      {item.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
       <p className="muted">Só você vê este registro. Ele não aparece na imagem da escala.</p>
       <button className="action" disabled={busy}>{busy?'Salvando…':'Salvar indisponibilidade'}</button>
       {existing && <button type="button" className="danger" disabled={busy} onClick={()=>confirm(true)}>Cancelar indisponibilidade</button>}

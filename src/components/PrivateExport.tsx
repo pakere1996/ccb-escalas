@@ -34,7 +34,7 @@ export default function PrivateExport({roster,original,close}:{roster:Roster;ori
     try {await navigator.share({files:[image.file],title})}
     catch(err){if(!(err instanceof DOMException && err.name==='AbortError'))setMessage('Baixe o PNG e anexe a imagem no WhatsApp.')}
   }
-  return <Modal title={original?'Imagem de janeiro':'Prévia da escala'} onClose={close}>
+  return <Modal title={original?'Original do Excel':'Prévia da escala'} onClose={close}>
     <strong>{title}</strong>
     {original && roster.team==='porteiros'&&<p className="notice">Esta imagem inclui a correção de pátio do Excel, posterior à divulgação no grupo.</p>}
     {!original&&<p className="notice">Rascunho do aplicativo. Confira os nomes, os horários e a cobertura antes de compartilhar.</p>}

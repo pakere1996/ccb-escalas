@@ -1,3 +1,4 @@
+import { RJM, RJM_DESCRIPTION } from '@/lib/services'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Ban, CalendarClock, Check, CheckCircle2, CirclePlus, PencilLine, RotateCcw, Trash2 } from 'lucide-react'
 import { CalendarGrid, DayMark, Empty, Modal } from '@/components/Shared'
@@ -206,9 +207,13 @@ function BlockEditor({editor,close,saved,member,month,save,busy}:Props & {
         onClick={()=>update({weekdays:b.weekdays.includes(i)?b.weekdays.filter(v=>v!==i):[...b.weekdays,i].sort()})}>{d}</button>)}</div>}
       <div className="grid2"><label className="field">Turno<select value={b.shift} onChange={e=>update({shift:e.target.value as Block['shift']})}>
         {Object.entries(shifts).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
-        <label className="field">Serviço<select value={b.service||''} onChange={e=>update({service:e.target.value||null})}>
-          <option value="">Todos os serviços</option>{services.map(s=><option key={s}>{s}</option>)}
+        <label className="field">Serviço<select value={b.service||''} onChange={e=>{
+          const service=e.target.value||null
+          update({service,shift:service===RJM?'morning':b.shift})
+        }}>
+          <option value="">Todos os serviços</option>{services.map(s=><option key={s} value={s}>{s}</option>)}
         </select></label></div>
+      {b.service===RJM&&<p className="muted">{RJM_DESCRIPTION}</p>}
       <label className="line"><input type="checkbox" checked={b.uncertain} onChange={e=>update({uncertain:e.target.checked})}/>Ainda preciso confirmar</label>
       {empty?null:error?<p role="alert">{error}</p>:<p className="notice"><strong>{describe(b)}</strong><br/>Dias afetados em {label(first)} · {preview.map(d=>d.slice(-2)).join(', ')||'Nenhum'}</p>}
       <button className="action" type="submit" disabled={empty||!!error||busy}><Ban/>{busy?'Salvando…':'Salvar restrição'}</button>

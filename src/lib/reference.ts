@@ -1,3 +1,4 @@
+import { assignmentShift, serviceKey } from './services.ts'
 import { isDate } from './calendar.ts'
 import { services, shifts, teams } from '../types/model.ts'
 import type { Assignment, Membership, Person, Report, Shift, Snapshot, Team } from '../types/model.ts'
@@ -77,15 +78,17 @@ export function parseReference(
     if (!exactFields(entry, ['name', 'date', 'shift', 'service', 'post'])) {
       throw new Error(`${line} Confira os campos do arquivo de referência.`)
     }
-    const { name, date, shift, service, post } = entry
+    const { name, date, shift: originalShift, service: originalService, post } = entry
+    const service = typeof originalService === 'string' ? serviceKey(originalService) : ''
     if (!text(name, 120)) throw new Error(`${line} Nome inválido.`)
     if (typeof date !== 'string' || !isDate(date) || date.slice(0, 7) !== month.slice(0, 7)) {
       throw new Error(`${line} Data inválida ou fora do mês selecionado.`)
     }
-    if (!isShift(shift)) throw new Error(`${line} Turno inválido.`)
-    if (typeof service !== 'string' || !services.includes(service)) throw new Error(`${line} Serviço inválido.`)
+    if (!isShift(originalShift)) throw new Error(`${line} Turno inválido.`)
+    if (!text(originalService, 100) || !services.includes(service)) throw new Error(`${line} Serviço inválido.`)
     if (typeof post !== 'string' || !posts[team].includes(post)) throw new Error(`${line} Posto inválido para a equipe.`)
 
+    const shift = assignmentShift({ service, date, shift: originalShift })
     const candidates = (byName.get(nameKey(name)) ?? []).filter(m =>
       m.starts_on <= date && (m.ends_on === null || m.ends_on >= date)
     )
@@ -124,6 +127,7 @@ export function coverage(report: Report, team: Team, snapshot: Snapshot | undefi
   const shift = shiftFromTime(report.time)
   if (shift === 'all') alerts.push('Horário do serviço a confirmar.')
   const sameDay = snapshot.assignments.filter(a => a.date === report.date)
+    .map(a => ({ ...a, shift: assignmentShift(a) }))
   const sameService = sameDay.filter(a => a.service === report.service ||
     (a.service === 'Ensaio local + culto' && ['Culto', 'Ensaio local'].includes(report.service))
   )

@@ -7,6 +7,15 @@ const initial = {
   location: 'Exemplo', details: '', status: 'pending',
 }
 
+test('a busca da agenda localiza a R.J.M. pela sigla ou pelo nome completo', () => {
+  const row = { ...initial, service: 'R.J.M.' }
+  const view = agendaFor('2027-12-01')
+  for (const search of ['R.J.M.', 'RJM', 'reuniao de jovens e menores']) {
+    view.filters.search = search
+    assert.deepEqual(visibleServices([initial, row], view).result, [row])
+  }
+})
+
 for (const grade of ['ministerio', 'administracao']) {
   test(grade + ' encontra o serviço confirmado em outro mês, mesmo após buscar pendências', () => {
     const old = agendaFor('2027-12-01')

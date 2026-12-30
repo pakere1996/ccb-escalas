@@ -1,3 +1,4 @@
+import { assignmentShift, serviceKey } from './services.ts'
 import type { Assignment, Block } from '../types/model.ts'
 
 const localCalendar = new Intl.DateTimeFormat('pt-BR', {
@@ -105,17 +106,20 @@ export function applies(b: Block, date: string): boolean {
 
 export function matches(b: Block, a: Assignment): 'conflict' | 'check' | null {
   if (b.membership_id !== a.membership_id || !applies(b, a.date)) return null
-  if (a.service === 'Ensaio local + culto') {
+  const service = serviceKey(a.service)
+  const filter = b.service === null ? null : serviceKey(b.service)
+  if (service === 'Ensaio local + culto') {
     // A designação cobre dois serviços. Cruzar o turno com o trecho
     // correspondente para não atribuir o horário do culto ao ensaio.
-    const whole = b.service === null || b.service === a.service
-    const rehearsal = (whole || b.service === 'Ensaio local') && (b.shift === 'all' || b.shift === 'afternoon')
-    const worship = (whole || b.service === 'Culto') && (b.shift === 'all' || b.shift === 'night')
+    const whole = filter === null || filter === service
+    const rehearsal = (whole || filter === 'Ensaio local') && (b.shift === 'all' || b.shift === 'afternoon')
+    const worship = (whole || filter === 'Culto') && (b.shift === 'all' || b.shift === 'night')
     if (!rehearsal && !worship) return null
   } else {
-    if (b.service !== null && b.service !== a.service) return null
-    if (b.shift !== 'all' && a.shift === 'all') return 'check'
-    if (b.shift !== 'all' && b.shift !== a.shift) return null
+    if (filter !== null && filter !== service) return null
+    const shift = assignmentShift(a)
+    if (b.shift !== 'all' && shift === 'all') return 'check'
+    if (b.shift !== 'all' && b.shift !== shift) return null
   }
   return b.uncertain ? 'check' : 'conflict'
 }

@@ -1,9 +1,10 @@
+import { assignmentLabel, serviceLabel } from '@/lib/services'
 import { useState } from 'react'
 import { FileUp, ShieldAlert, TriangleAlert } from 'lucide-react'
 import { Empty, Modal } from '@/components/Shared'
 import { type conflicts, fmt, label, nameOf, stamp } from '@/lib/logic'
 import { parseReference } from '@/lib/reference'
-import { shifts, teamNames, type Report, type ScreenProps, type Snapshot } from '@/types/model'
+import { teamNames, type Report, type ScreenProps, type Snapshot } from '@/types/model'
 
 type Props = ScreenProps & {
   snapshot?: Snapshot
@@ -78,7 +79,7 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
               const member = data.memberships.find(m => m.id === a.membership_id)
               return <li key={i} className="py-3">
                 <strong>{fmt(a.date)} · {nameOf(data, member?.person_id ?? null)}</strong>
-                <p>{a.service} · {a.post} · {a.shift === 'all' ? 'Turno a conferir' : shifts[a.shift]}</p>
+                <p>{assignmentLabel(a)}</p>
               </li>
             })}
           </ul>
@@ -110,7 +111,7 @@ export default function ReferencePanel(props: Props) {
       <h3 className="line text-foreground"><ShieldAlert size={18}/>Conflitos e dúvidas ({flags.length})</h3>
       <ul className="divide-y">{flags.map((a, i) => <li key={i} className="split py-3 text-sm">
         <div><strong>{fmt(a.date)} · {a.name}</strong>
-          <p className="muted">{a.service} · {a.post} · {a.shift === 'all' ? 'Turno a conferir' : shifts[a.shift]}</p>
+          <p className="muted">{assignmentLabel(a)}</p>
         </div>
         <span className="rounded-lg state-alert px-2 py-1 font-semibold">{a.reason}</span>
       </li>)}</ul>
@@ -118,7 +119,7 @@ export default function ReferencePanel(props: Props) {
     {gaps.length > 0 && <div>
       <h3 className="line text-foreground"><TriangleAlert size={18}/>Serviços extras a conferir ({gaps.length})</h3>
       <ul className="divide-y">{gaps.map(({ r, message }) => <li className="py-3 text-sm" key={r.id}>
-        <strong>{fmt(r.date)} · {r.service} · {r.time || 'Horário a confirmar'}</strong>
+        <strong>{fmt(r.date)} · {serviceLabel(r.service)} · {r.time || 'Horário a confirmar'}</strong>
         <p>{message}</p>
       </li>)}</ul>
     </div>}

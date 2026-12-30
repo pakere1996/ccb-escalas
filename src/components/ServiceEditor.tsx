@@ -1,8 +1,9 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Check, Plus, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/Shared'
 import { daysOf, isDate } from '@/lib/calendar'
-import { isBlocked } from '@/lib/draft'
+import { isBlocked, newService, sundayMeeting } from '@/lib/draft'
+import { isSunday, RJM, RJM_DESCRIPTION, RJM_TIME, serviceKey, serviceLabel } from '@/lib/services'
 import { fmt, label } from '@/lib/logic'
 import { posts } from '@/lib/reference'
 import type { Roster, ServiceRow } from '@/types/draft'
@@ -22,12 +23,24 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
   const sending = useRef(false)
-  const suggestions = useId()
+  const [custom, setCustom] = useState(!services.includes(initial.service) || initial.service === 'Outro')
+  const service = serviceKey(row.service)
+  const meeting = service === RJM
   const editing = roster.rows.some(r => r.id === initial.id)
   const locked = busy || pending
   const days = daysOf(roster.month + '-01')
-  const options = posts[roster.team]
+  const options = posts[roster.team].filter(post => meeting || post !== RJM)
   const patch = (changes: Partial<ServiceRow>) => setRow(old => ({ ...old, ...changes }))
+  function changeService(next: string) {
+    const nextKey = serviceKey(next)
+    const isMeeting = nextKey === RJM
+    if (meeting === isMeeting) { patch({ service: next }); return }
+    const template = isMeeting ? sundayMeeting(roster.team, row.date) : newService(roster.team, row.date)
+    const slots = row.slots.some(s => s.name)
+      ? row.slots.map(slot => !isMeeting && slot.post === RJM ? { ...slot, post: template.slots[0].post } : slot)
+      : template.slots
+    patch({ service: next, time: isMeeting ? RJM_TIME : nextKey === 'Culto' ? '19:30' : '', slots })
+  }
   const changeSlot = (index: number, changes: Partial<ServiceRow['slots'][number]>) =>
     patch({ slots: row.slots.map((slot, i) => i === index ? { ...slot, ...changes } : slot) })
   const time = row.time.trim().split(/\s*\/\s*/).map(t => t.replace(/^(\d):/, '0$1:')).join(' / ')
@@ -36,9 +49,8 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
     : time && !time.split(' / ').every(t => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))
       ? 'Use o formato 19:30 ou 17:00 / 19:30. Se o horário ainda não estiver definido, deixe em branco.' : ''
   const other = roster.rows.filter(r => r.id !== initial.id && r.date === row.date)
-  const similar = other.some(r => r.service.trim().toLowerCase() === row.service.trim().toLowerCase() && r.time === time)
-  const hasRjm = row.slots.some(s => s.post === 'R.J.M.')
-  const nextPost = options.find(post => !row.slots.some(s => s.post === post)) ??
+  const similar = other.some(r => serviceKey(r.service) === service && r.time === time)
+  const nextPost = meeting && options.includes(RJM) ? RJM : options.find(post => !row.slots.some(s => s.post === post)) ??
     (roster.team === 'porteiros' ? 'Pátio' : options[0])
 
   async function commit(value: ServiceRow | null) {
@@ -58,14 +70,14 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!invalid && !removing) void commit({ ...row, service: row.service.trim(), time })
+    if (!invalid && !removing) void commit({ ...row, service, time: time || (meeting && isSunday(row.date) ? RJM_TIME : '') })
   }
 
   return <Modal title={removing ? 'Excluir serviço?' : editing ? 'Editar serviço' : 'Adicionar serviço'}
     onClose={() => { if (!locked && !sending.current) close() }}>
     <p className="eyebrow text-primary">{teamNames[roster.team]} · {label(days[0])}</p>
     {removing ? <div className="stack">
-      <p>Excluir <strong>{initial.service}</strong> de {fmt(initial.date)} e todos os seus postos do rascunho?</p>
+      <p>Excluir <strong>{serviceLabel(initial.service)}</strong> de {fmt(initial.date)} e todos os seus postos do rascunho?</p>
       <button type="button" className="secondary" disabled={locked} onClick={() => { setRemoving(false); setFailure('') }}>Manter serviço</button>
       <button type="button" className="danger" disabled={locked} onClick={() => commit(null)}>
         <Trash2 aria-hidden/>{locked ? 'Excluindo…' : 'Confirmar exclusão'}
@@ -73,10 +85,19 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
     </div> : <form onSubmit={submit}>
       <fieldset className="stack" disabled={locked} aria-busy={locked}>
         <label className="field">Serviço
-          <input required maxLength={100} list={suggestions} value={row.service} placeholder="Culto extra"
-            onChange={e => patch({ service: e.target.value })}/>
+          <select value={custom ? 'Outro' : service} onChange={e => {
+            const value = e.target.value
+            setCustom(value === 'Outro')
+            changeService(value === 'Outro' ? '' : value)
+          }}>
+            {services.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
         </label>
-        <datalist id={suggestions}>{services.map(s => <option key={s} value={s}/>)}</datalist>
+        {custom && <label className="field">Nome do serviço
+          <input required maxLength={100} value={row.service} placeholder="Informe o nome"
+            onChange={e => changeService(e.target.value)} onBlur={() => patch({ service })}/>
+        </label>}
+        {meeting && <p className="muted text-sm">{RJM_DESCRIPTION}</p>}
         <div className="grid2">
           <label className="field">Data
             <input type="date" required min={days[0]} max={days[days.length - 1]} value={row.date}
@@ -87,12 +108,13 @@ export default function ServiceEditor({ roster, initial, busy, close, save }: Pr
               onChange={e => patch({ time: e.target.value })}/>
           </label>
         </div>
-        <p className="muted text-sm">Horário de Goiânia. Para dois serviços, use 17:00 / 19:30.
-          {hasRjm && ' O horário do culto não se aplica à R.J.M.'}</p>
+        {!meeting && <p className="muted text-sm">Horário de Goiânia. Para dois serviços, use 17:00 / 19:30.</p>}
+        {meeting && roster.team === 'porteiros' && !row.slots.length &&
+          <p>Dupla do mês · {roster.reserve || 'A definir na reserva do mês'}</p>}
         {similar && <p className="notice" role="status">Já há outro serviço com os mesmos dados. Confira se é uma repetição.</p>}
         <h3 className="text-primary">Postos e integrantes</h3>
         {row.slots.map((slot, index) => {
-          const blocked = slot.name && !invalid && isBlocked({ ...row, time, service: row.service.trim() }, slot, roster.blocks)
+          const blocked = slot.name && !invalid && isBlocked({ ...row, time, service }, slot, roster.blocks)
           const repeated = slot.name && row.slots.some((s, i) => i !== index && s.name === slot.name)
           const alsoToday = slot.name && other.some(r => r.slots.some(s => s.name === slot.name))
           return <div className="record grid gap-2" key={index}>

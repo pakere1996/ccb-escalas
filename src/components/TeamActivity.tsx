@@ -1,9 +1,10 @@
+import { assignmentLabel, serviceLabel } from '@/lib/services'
 import { ArrowLeftRight, CalendarDays, ChevronRight, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useExchange } from '@/hooks/useExchange'
 import { today } from '@/lib/calendar'
 import { fmt, label, monthOf } from '@/lib/logic'
-import { shifts, teamNames, type ScreenProps, type Team } from '@/types/model'
+import { teamNames, type ScreenProps, type Team } from '@/types/model'
 
 type Props = ScreenProps & { openExchange?: (team:Team, month:string, slotId?:string)=>void }
 
@@ -40,8 +41,8 @@ export default function TeamActivity(props: Props) {
         </time>
         <span className="grid min-w-0 gap-1">
           <strong className="first-letter:uppercase">{dateTitle(next.date)}</strong>
-          <span>{next.service} · {next.shift==='all'?'Turno a conferir':shifts[next.shift]}</span>
-          <span>{teamNames[next.team]} · {next.post}</span>
+          <span>{assignmentLabel(next)}</span>
+          <span>{teamNames[next.team]}</span>
         </span>
         <ChevronRight className="ml-auto shrink-0" aria-hidden/>
       </span>
@@ -64,7 +65,7 @@ export default function TeamActivity(props: Props) {
       <h3>Serviços extras · {teamNames[props.team]}</h3>
       <ul className="divide-y">{agenda.extras.map((event,i)=><li className="py-2" key={i}>
         <strong>{fmt(event.date)} · {event.time || 'Horário a confirmar'}</strong>
-        <p>{event.service}{event.location && ' · ' + event.location}</p>
+        <p>{serviceLabel(event.service)}{event.location && ' · ' + event.location}</p>
       </li>)}</ul>
       <p className="muted">A equipe foi chamada. Confira suas datas na escala publicada.</p>
     </div>}

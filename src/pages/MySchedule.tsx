@@ -1,10 +1,11 @@
+import { assignmentLabel } from '@/lib/services'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftRight, CalendarDays, RefreshCw } from 'lucide-react'
 import { Empty, Modal } from '@/components/Shared'
 import { useExchange } from '@/hooks/useExchange'
 import { today } from '@/lib/calendar'
 import { fmt, label, shortDays, stamp } from '@/lib/logic'
-import { shifts, teamNames, type ScreenProps } from '@/types/model'
+import { teamNames, type ScreenProps } from '@/types/model'
 
 type Agenda = NonNullable<ReturnType<typeof useExchange>['agenda']>
 type Slot = Agenda['slots'][number]
@@ -18,7 +19,7 @@ function day(slot: Slot) {
 }
 
 function details(slot: Slot) {
-  return [slot.service, slot.post, slot.shift === 'all' ? 'Turno a conferir' : shifts[slot.shift]].join(' · ')
+  return assignmentLabel(slot)
 }
 
 export default function MySchedule(props: ScreenProps & {slotId?:string}) {

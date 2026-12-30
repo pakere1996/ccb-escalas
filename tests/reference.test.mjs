@@ -27,6 +27,16 @@ test('o nome completo é vinculado sem gravar o nome original no resultado', () 
   assert.equal(parse({ assignments: [{ ...row, date: '2027-01-31' }] }).assignments.length, 1)
 })
 
+test('referência de domingo aceita o nome completo e normaliza o turno sem perder exceções', () => {
+  const meeting = { ...row, post: 'R.J.M.', service: 'REUNIÃO DE JOVENS E MENORES', shift: 'all' }
+  const read = change => parse({ assignments: [{ ...meeting, ...change }] }).assignments[0]
+  assert.equal(read({}).service, 'R.J.M.')
+  assert.equal(read({}).shift, 'morning')
+  assert.equal(read({ shift: 'afternoon' }).shift, 'afternoon')
+  assert.equal(read({ date: '2027-01-04' }).shift, 'all')
+  assert.throws(() => parse({ assignments: [meeting, { ...meeting, service: 'RJM', shift: 'morning' }] }), /duplicada/)
+})
+
 test('um arquivo inválido ou acima do limite de bytes não é importado', () => {
   const check = raw => parseReference(raw, file.team, file.month, [person], [membership])
   assert.throws(() => check('arquivo'), /JSON/)
@@ -116,8 +126,8 @@ test('mocidade exige quatro porteiros distintos antes de reforços e R.J.M. exig
   assert.match(count([rows[0], rows[1], rows[2], rows[2]]), /3 de 4/)
   assert.match(count([...rows.slice(0, 3), { ...rows[3], shift: 'afternoon' }]), /3 de 4/)
   assert.equal(count(rows), '')
-  const rjm = { ...rows[0], service: 'R.J.M.' }
-  assert.match(coverage({ ...report, service: rjm.service }, 'porteiros',
+  const rjm = { ...rows[0], service: 'R.J.M.', shift: 'all' }
+  assert.match(coverage({ ...report, service: rjm.service, time: '10:00' }, 'porteiros',
     { ...ref, team: 'porteiros', assignments: [rjm] }), /Dupla incompleta/)
 })
 

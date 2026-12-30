@@ -1,3 +1,4 @@
+import { serviceKey, serviceLabel } from './services.ts'
 import { activeInMonth, applies, daysOf, matches, today } from './calendar.ts'
 import { periodDays } from './multipleDays.ts'
 import { shifts, type Data, type Block, type Team, type Membership, type Person, type Report } from '../types/model.ts'
@@ -38,7 +39,7 @@ export function describe(b:Block) {
   return (b.pattern==='weekly' ? b.weekdays.map(d=>shortDays[d]).join(', ') : patterns[b.pattern])+' · '+range
 }
 export function scope(b:Block) {
-  return [b.service||'Todos os serviços',shifts[b.shift],b.uncertain?'A confirmar':''].filter(Boolean).join(' · ')
+  return [serviceLabel(b.service||'')||'Todos os serviços',shifts[b.shift],b.uncertain?'A confirmar':''].filter(Boolean).join(' · ')
 }
 export function canManage(data:Data,me:Person,team:Team) {
   return me.active && (me.admin || data.memberships.some(m=>m.org_id===me.org_id && m.person_id===me.id && m.team===team && m.manager && current(m)))
@@ -59,7 +60,7 @@ export function conflicts(data:Data,team:Team,month:string) {
 }
 export function similar(reports:Report[],r:Report) {
   return reports.filter(o=>o.id!==r.id && !['duplicate','cancelled'].includes(o.status)
-    && o.org_id===r.org_id && o.service===r.service &&
+    && o.org_id===r.org_id && serviceKey(o.service)===serviceKey(r.service) &&
     (o.date===r.date || (o.location.trim().toLowerCase()===r.location.trim().toLowerCase() &&
       Math.abs(Date.parse(o.date)-Date.parse(r.date)) <= 7*86400000)))
 }

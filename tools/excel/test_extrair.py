@@ -61,7 +61,7 @@ class TestPreview(unittest.TestCase):
                 self.assertEqual(result["warnings"], [])
                 self.assertEqual(result["assignments"], [
                     dict(name="Pessoa Á", date="2027-01-03", shift="all", service=COMBINED, post="Oficial"),
-                    dict(name="Pessoa B", date="2027-01-03", shift="all", service=RJM, post=RJM),
+                    dict(name="Pessoa B", date="2027-01-03", shift="morning", service=RJM, post=RJM),
                 ])
 
     def test_period_and_time_formats(self):
@@ -103,6 +103,13 @@ class TestPreview(unittest.TestCase):
         self.assertIn("oculta", message)
         self.assertIn("fórmula", message)
 
+    def test_rjm_separate_time_and_exceptions(self):
+        ws = fixture()
+        for i, day, start in [(5, 3, None), (6, 10, "15:30"), (7, 11, None)]:
+            ws[f"C{i}"], ws[f"E{i}"], ws[f"F{i}"], ws[f"H{i}"] = (
+                date(2027, 1, day), "Reunião de Jovens e Menores (R.J.M.)", start, "Exemplo")
+        self.assertEqual([a["shift"] for a in preview(ws)["assignments"]], ["morning", "afternoon", "all"])
+
     def test_porta_four_positions_no_assumption_about_rehearsal(self):
         ws = fixture("porta")
         ws["B5"], ws["D5"], ws["E5"] = date(2027, 1, 3), "ENSAIO LOCAL + CULTO", "17h00 / 19h30"
@@ -112,7 +119,7 @@ class TestPreview(unittest.TestCase):
         self.assertIn("ensaio", " ".join(result["warnings"]))
         self.assertEqual([(a["post"], a["service"], a["shift"]) for a in result["assignments"]],
                          [("Principal", "Culto", "night"), ("Lateral", "Culto", "night"),
-                          ("Lateral (apoio)", "Culto", "night"), (RJM, RJM, "all")])
+                          ("Lateral (apoio)", "Culto", "night"), (RJM, RJM, "morning")])
         self.assertNotIn("Obs interna", str(result))
 
     def test_porteiros_regular_merged_patio_and_month_boundary(self):

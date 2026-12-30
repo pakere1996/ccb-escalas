@@ -1,3 +1,4 @@
+import { serviceLabel } from '@/lib/services'
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Empty } from '@/components/Shared'
@@ -46,7 +47,7 @@ function display(field: string, value: unknown): string {
   if (field === 'month' && isDate(value)) return label(value)
   if (field === 'confirmed_at' && Number.isFinite(Date.parse(value))) return stamp(value)
   if (field === 'time' && /^\d\d:\d\d$/.test(value)) return value
-  if (field === 'service') return services.includes(value) ? value : 'Outro serviço'
+  if (field === 'service') return services.includes(value) ? serviceLabel(value) : 'Outro serviço'
   if (field === 'version') return safeText(value) || 'Versão registrada'
   if (isDate(value)) return fmt(value)
   const translations: Record<string, Record<string, string>> = {

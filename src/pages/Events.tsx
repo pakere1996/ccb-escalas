@@ -1,3 +1,4 @@
+import { serviceLabel } from '@/lib/services'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { AlarmClock, CalendarPlus2, MapPin, Pencil, AlertCircle, Search, CheckCircle2 } from 'lucide-react'
 import { Empty } from '@/components/Shared'
@@ -91,7 +92,7 @@ export default function Events(props: ScreenProps & { onMonthChange?: (month: st
         </select></label>
         <label className="field">Tipo de serviço<select value={filterType} onChange={e => changeFilters({ service: e.target.value })}>
           <option value="">Todos os tipos</option>
-          {services.map(service => <option key={service}>{service}</option>)}
+          {services.map(service => <option key={service} value={service}>{service}</option>)}
         </select></label>
         <label className="field">Origem<select value={grade} onChange={e=>changeFilters({ grade: e.target.value })}><option value="">Todos os graus</option>
           {Object.entries(grades).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
@@ -116,7 +117,7 @@ export default function Events(props: ScreenProps & { onMonthChange?: (month: st
               <p>{grades[r.grade]} · {fmt(r.date)} · {r.time || 'Horário a confirmar'}</p>
             </div>
           </div>}
-          <div className="split"><div className="line"><h2>{r.service}</h2>
+          <div className="split"><div className="line"><h2>{serviceLabel(r.service)}</h2>
             <span className={'badge '+(r.status==='approved'?'ok':r.status==='pending'||r.status==='adjust'?'warn':'')}>{statusText[r.status]}</span></div>
             {editable&&<button className="secondary" onClick={()=>setEditor({initial:r})}><Pencil/>{me.admin?'Corrigir':r.status==='approved'?'Remarcar':'Completar'}</button>}
           </div>

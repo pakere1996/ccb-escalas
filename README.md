@@ -35,7 +35,9 @@ O projeto privado executa o build do painel e depois `node tools/private/build.m
 
 No painel, escolha uma equipe e o mês. Toque no serviço para editar os postos ou use **Culto extra**. Registre as ausências em **Indisponibilidade**. Um mês vazio pode começar com os dias regulares e os postos em branco. Confira a agenda, as vagas e as regras próprias de cada equipe. O preenchimento dos nomes é manual. O painel avisa sobre vagas, nomes repetidos e possíveis conflitos, sem certificar as regras de rodízio.
 
-A imagem original continua disponível em janeiro. Se houver mudanças na escala, o PNG do rascunho fica identificado como prévia do aplicativo. Nos aparelhos com compartilhamento de arquivos, o botão abre o seletor do sistema. Nos demais, baixe a imagem e anexe-a manualmente. A imagem não contém indisponibilidades.
+A Reunião de Jovens e Menores (R.J.M.) ocorre aos domingos às 10h em Goiânia. O calendário separa a reunião do culto das 19h30. Ao abrir a base de janeiro ou um rascunho antigo, o painel separa os postos de R.J.M. e padroniza os nomes dos serviços. Nos Porteiros, a dupla mensal é uma referência e não acrescenta designações individuais. A leitura não grava alterações.
+
+O botão principal gera a prévia do aplicativo com os nomes padronizados. A imagem original do Excel continua disponível em janeiro por um botão separado. Nos aparelhos com compartilhamento de arquivos, o botão abre o seletor do sistema. Nos demais, baixe a imagem e anexe-a manualmente. A imagem não contém indisponibilidades.
 
 ## Fluxos para conferir
 

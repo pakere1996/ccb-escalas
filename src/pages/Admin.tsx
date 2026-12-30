@@ -1,3 +1,4 @@
+import { assignmentLabel, serviceLabel } from '@/lib/services'
 import { ConnectionContext } from '@/hooks/useSupabase'
 import { useContext, useState } from 'react'
 import { ArrowLeft, CalendarPlus2, Download, UserRoundPen } from 'lucide-react'
@@ -7,7 +8,7 @@ import ReferencePanel from '@/components/ReferencePanel'
 import { applies, daysOf, today } from '@/lib/calendar'
 import { coverage } from '@/lib/reference'
 import { canManage, conflicts, current, fmt, label, monthOf, nameOf, responseLabels, roster, scope, stamp, statusFor } from '@/lib/logic'
-import { grades, shifts, teamNames, type ScreenProps } from '@/types/model'
+import { grades, teamNames, type ScreenProps } from '@/types/model'
 import Dashboard from './Dashboard'
 
 const filters = {
@@ -160,13 +161,13 @@ export default function Admin(props: ScreenProps) {
           {day.assignments.map((a, i) => {
             const link = data.memberships.find(m => m.id === a.membership_id && m.org_id === me.org_id && m.team === team)
             return <div key={i} className="border-l-2 border-primary pl-3">
-              <p className="muted">{a.service} · {shifts[a.shift]}</p>
+              <p className="muted">{assignmentLabel(a)}</p>
               <strong>{a.post}</strong> · {link ? nameOf(data, link.person_id) : 'Vínculo a conferir'}
             </div>
           })}
         </div>}
         {day.services.map(r => <div key={r.id} className="rounded-xl state-ok p-3">
-          <strong className="line"><CalendarPlus2 size={17}/>{r.service}</strong>
+          <strong className="line"><CalendarPlus2 size={17}/>{serviceLabel(r.service)}</strong>
           <p className="mt-1 text-sm">{r.time || 'Horário a confirmar'} · {grades[r.grade]}</p>
         </div>)}
         {!!day.entries.length && <ul className="divide-y">

@@ -1,3 +1,4 @@
+import { serviceKey, serviceLabel } from './services.ts'
 import { monthOf } from './logic.ts'
 import type { Report } from '../types/model.ts'
 
@@ -23,9 +24,9 @@ export function visibleServices(reports: Report[], { month, filters, receipt }: 
   const { grade, status, service, period, search } = filters
   const query = searchKey(search)
   const result = reports.filter(r =>
-    (!service || r.service === service) && (!grade || grade === r.grade) && (!status || r.status === status) &&
+    (!service || serviceKey(r.service) === serviceKey(service)) && (!grade || grade === r.grade) && (!status || r.status === status) &&
     (period === 'all' || monthOf(r.date) === month) &&
-    (!query || [r.service, r.location, r.details].some(value => searchKey(value).includes(query)))
+    (!query || [serviceLabel(r.service), serviceKey(r.service).replace(/\./g, ''), r.location, r.details].some(value => searchKey(value).includes(query)))
   ).sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || a.date.localeCompare(b.date))
   const saved = receipt && result.find(r => r.id === receipt.id && r.date === receipt.date &&
     r.time === receipt.time && r.service === receipt.service && r.status === receipt.status)

@@ -17,7 +17,7 @@ Confira a prévia em ambiente privado. Se precisar de um arquivo para o importad
 1. Confira a competência, o cabeçalho e os quantitativos na última versão aprovada. A versão no JSON identifica a aba e o conteúdo da prévia. Uma alteração fora dessa área não muda o identificador.
 2. Revise todos os avisos e os nomes. O extrator conserva a grafia e não escolhe entre homônimos. Campos de texto livre devem ficar fora das células de designação. Se uma célula contiver anotações pessoais, não importe a prévia.
 3. Uma linha oculta ou uma fórmula sem resultado salvo pode representar uma omissão. A saída pode ser parcial mesmo sem avisos. Sem designações legíveis ou com cabeçalho incompatível, o comando falha em vez de gerar referência vazia.
-4. Os horários são locais. A tarde começa às 12h e a noite às 18h. Em designações, `all` indica um turno desconhecido ou um bloco combinado. Não deduza o horário da R.J.M. pelo culto.
+4. Os horários são locais. A tarde começa às 12h e a noite às 18h. Em designações, `all` indica um turno desconhecido ou um bloco combinado. A Reunião de Jovens e Menores (R.J.M.) ocorre aos domingos às 10h em Goiânia e recebe o turno da manhã. Respeite exceções explícitas em linha própria. A coluna de horário do culto da noite não determina o horário da reunião.
 
 ## Modelos suportados
 

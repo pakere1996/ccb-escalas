@@ -31,6 +31,7 @@ SERVICES = {
     "ENSAIO": "Ensaio local",
     "RJM": RJM,
     "REUNIAODEJOVENSEMENORES": RJM,
+    "REUNIAODEJOVENSEMENORESRJM": RJM,
     "REUNIAOENCARREGADOS": "Reunião de encarregados",
     "REUNIAODEENCARREGADOS": "Reunião de encarregados",
     "ENCARREGADOS": "Reunião de encarregados",
@@ -225,8 +226,12 @@ class Preview:
                     self.add(r, 6, day, shift, service, "Principal", required=True)
                     self.add(r, 7, day, shift, service, "Lateral", required=True)
                     self.add(r, 8, day, shift, service, "Lateral (apoio)")
-            # O horário da coluna Início pertence ao serviço oficial.
-            self.add(r, rjm_col, day, "all", RJM, RJM, required=service == RJM)
+            # A coluna de R.J.M. tem horário próprio. Um horário explícito
+            # só vale para ela quando a linha é da própria reunião.
+            rjm_shift = shift_for(self.value(r, service_col + 1)) if service == RJM else "all"
+            if rjm_shift == "all" and day.weekday() == 6:
+                rjm_shift = "morning"  # Reunião de Jovens e Menores, domingo às 10h.
+            self.add(r, rjm_col, day, rjm_shift, RJM, RJM, required=service == RJM)
 
     def porteiros(self):
         self.warn("Somente quadro regular. Confira à parte reuniões, duplas, extras, ensaios e horários.")
