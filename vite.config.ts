@@ -9,7 +9,10 @@ export default defineConfig(() => ({
     host: "127.0.0.1",
     port: 8080,
   },
-  optimizeDeps: { exclude: ["@electric-sql/pglite"] },
+  optimizeDeps: {
+    include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
+    exclude: ["@electric-sql/pglite"],
+  },
   plugins: [dyadComponentTagger(), react()],
   resolve: {
     alias: {
