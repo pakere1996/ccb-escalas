@@ -128,11 +128,18 @@ function etag(object) {
   return object.httpEtag || '"' + object.etag + '"'
 }
 
+// Transport compression can weaken the HTTP ETag. Keep the opaque R2 revision
+// separately so an editor can always request an exact conditional write.
+function revisionHeaders(object) {
+  const value = etag(object)
+  return { ETag: value, 'X-CCB-Version': value }
+}
+
 async function get(bucket, key, type) {
   const file = await bucket.get(key)
   if (!file) return reply(404, 'Arquivo não encontrado.')
   return new Response(file.body, {
-    headers: { ...noCache, 'Content-Type': type, ETag: etag(file) },
+    headers: { ...noCache, 'Content-Type': type, ...revisionHeaders(file) },
   })
 }
 
@@ -151,7 +158,7 @@ async function store(bucket, key, bytes, type, onlyIf) {
   // R2 evaluates the condition and stores the body in one operation.
   const result = await bucket.put(key, bytes, { onlyIf, httpMetadata: { contentType: type } })
   if (!result) return reply(412, 'A versão mudou. Atualize os dados antes de tentar novamente.')
-  return reply(200, null, { ETag: etag(result) })
+  return reply(200, null, revisionHeaders(result))
 }
 
 // Only the authenticated maintenance service can correct a member's usual days.

@@ -182,6 +182,23 @@ test('a API limita rotas, tamanho, competência, datas e campos de todos os nív
   assert.equal(bucket.files.size, 0)
 })
 
+test('o editor usa a versão exata do arquivo mesmo que o transporte enfraqueça o ETag', async () => {
+  const bucket = mock()
+  const first = await call(bucket, path, 'PUT', create, roster())
+  const original = first.headers.get('X-CCB-Version')
+  assert.ok(original)
+  assert.equal(original, first.headers.get('ETag'))
+  const loaded = await call(bucket, path)
+  loaded.headers.set('ETag', 'W/' + original)
+  const version = loaded.headers.get('X-CCB-Version')
+  assert.equal(version, original)
+  const headers = {...editor,'If-Match':version}
+  const updated = await call(bucket, path, 'PUT', headers, {...roster(),reserve:'Teste'})
+  assert.equal(updated.status, 200)
+  assert.notEqual(updated.headers.get('X-CCB-Version'), original)
+  assert.equal((await call(bucket, path, 'PUT', headers, roster())).status, 412)
+})
+
 test('falhas de armazenamento não expõem detalhes do serviço', async () => {
   const fail = () => { throw Error('detalhe interno') }
   const bucket = { get: fail, put: fail }

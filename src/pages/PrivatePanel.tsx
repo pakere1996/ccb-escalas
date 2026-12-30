@@ -22,6 +22,7 @@ const sections=['Escala','Indisponibilidades','Equipe'] as const
 type Section=typeof sections[number]
 type Edit = {kind:'row';item:ServiceRow}|{kind:'block';item:Restriction}|{kind:'image';original:boolean}|{kind:'days';name:string;days:number[]}|{kind:'calendar'}|{kind:'reserve'}
 type Loaded={roster:Roster;etag:string|null}
+const revision=(response:Response)=>response.headers.get('X-CCB-Version')??response.headers.get('etag')
 const endpoint=(team:Team,month:string)=>'/api/draft/'+team+'/'+month
 function replace<T extends {id:string}>(values:T[],id:string,item:T|null){
   const filtered=values.filter(v=>v.id!==id)
@@ -32,7 +33,7 @@ async function readRoster(team:Team,month:string,original:Roster,signal:AbortSig
   const response=await fetch(endpoint(team,month),{cache:'no-store',signal})
   if(response.status===404) return {roster:month===january ? original :
     {...original,month,rows:[],reserve:'',blocks:[]},etag:null}
-  const etag=response.headers.get('etag')
+  const etag=revision(response)
   if(!response.ok||!etag)throw Error()
   const roster:Roster=await response.json()
   if(roster.team!==team||roster.month!==month)throw Error()
@@ -103,7 +104,7 @@ function Board({original,month,busy,setBusy,rules}:{rules?:RotationRules;origina
         fail('O rascunho foi alterado. Recarregue a tela para conferir a versão atual.')
         throw Error()
       }
-      const version=response.headers.get('etag')
+      const version=revision(response)
       if(!response.ok||!version||!(await response.json()).ok)throw Error()
       setLoaded({roster:next,etag:version});notice(message);open(undefined);person('')
     }catch(e){
