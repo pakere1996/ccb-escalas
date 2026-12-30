@@ -7,7 +7,7 @@ A migração [20261229000100_ccb_etapa1.sql](migrations/20261229000100_ccb_etapa
 Na raiz do repositório, com Node 24 e as dependências instaladas, execute
 
 ```sh
-node --test supabase/tests/database.test.mjs
+node --test --test-concurrency=1 supabase/tests/*.test.mjs
 ```
 
 O teste cria PostgreSQL em memória com PGlite. Usa duas congregações fictícias, simula somente a identidade da sessão e os papéis do Supabase e testa as consultas como `authenticated` e `anon`. Também importa a demonstração do cliente, realiza edições e testa uma instalação com as tabelas históricas. O teste não usa chaves, SMTP, tráfego de rede ou o banco ativo. PostgREST, sessão real, convites e entrega de códigos precisam de verificação separada no ambiente de homologação.
@@ -18,10 +18,15 @@ Escolha o projeto de testes pelo identificador no painel do Supabase. Em uma con
 
 | Resultado | Próxima conferência |
 | --- | --- |
+| `possivel_legado_dyad` | Suspenda a migração e investigue os nomes encontrados. Esse alerta tem prioridade inclusive em uma instalação mista. |
 | `sem_tabelas_ccb` | Confira a identidade do projeto, os papéis do Supabase e a presença de Auth. A ausência das tabelas procuradas não garante que o banco esteja vazio. |
 | `legado_reconhecido` | Compare a estrutura histórica, o gatilho de Auth e as integrações com o banco. A migração altera o acesso à API antiga. |
 | `etapa_1_detectada` | Compare as migrações aplicadas e as permissões. Evite reaplicar a criação das tabelas. |
 | `legado_parcial_ou_divergente` ou `etapa_1_parcial_ou_divergente` | Identifique as diferenças antes de qualquer escrita. |
+
+O modelo anterior do Dyad descreve 16 tabelas em português. O diagnóstico indica as correspondências em `public` com a contagem `tabelas_dyad` e a lista `nomes_dyad`. Confira `sem_rls`, os privilégios e a coexistência com outras versões. A consulta não presume quantidades de políticas ou gatilhos para a estrutura em português.
+
+Uma única correspondência interrompe a migração antes da criação de objetos e da revogação de privilégios. Se a sessão ficar em transação abortada, execute `ROLLBACK`. Confira a [recuperação](RECUPERACAO.md), a estrutura e os consumidores da API em homologação antes de planejar a transição.
 
 Confira as listas de divergências e os privilégios de coluna. Uma lista nula significa que o diagnóstico não encontrou casos para aquele item. A contagem das políticas, gatilhos e colunas não comprova que as definições sejam equivalentes. Teste as permissões com perfis fictícios no projeto isolado.
 
@@ -32,7 +37,7 @@ Cada projeto e congregação usa uma sessão separada no navegador. Após a muda
 ## Antes de qualquer aplicação externa
 
 1. Identifique o projeto e compare tabelas, colunas, funções, gatilhos de Auth, políticas, privilégios, dependências e histórico de migrações. Prepare uma cópia de segurança e ensaie a restauração em ambiente isolado. Verifique também se outros consumidores usam as tabelas antigas.
-2. Em um projeto vazio de homologação, aplique apenas a migração acima. Se as sete tabelas históricas forem detectadas pelas assinaturas conhecidas, a migração **revoga o acesso da API antiga** para `anon`, `authenticated` e `PUBLIC`. Os dados e usuários permanecem intactos. Uma estrutura antiga divergente pode interromper a transação para revisão. Não há conversão implícita de perfis, permissões ou escalas.
+2. Em um projeto vazio de homologação, aplique apenas a migração acima. Na ausência dos nomes do modelo em português, se as sete tabelas históricas forem detectadas pelas assinaturas conhecidas, a migração **revoga o acesso da API antiga** para `anon`, `authenticated` e `PUBLIC`. Os dados e usuários permanecem intactos. Uma estrutura antiga divergente pode interromper a transação para revisão. Não há conversão implícita de perfis, permissões ou escalas.
 3. O protótipo tinha um gatilho `on_auth_user_created` que exige `full_name` nos metadados e e-mail presente. A nova migração não o cria, altera ou apaga. Se ele existir, valide a criação de contas com esses dados em homologação. Antes de usar um fluxo que omita esses dados, trate esse gatilho em migração específica do ambiente. As autorizações do aplicativo nunca são inferidas de metadados editáveis.
 4. Mantenha `ccb_private` fora dos esquemas expostos. A aplicação usa a URL do projeto e a chave pública do cliente. Não coloque credenciais privilegiadas no navegador, Git, logs ou arquivos de exemplo. Confira o isolamento com contas separadas e a revogação após o fim de um vínculo antes de introduzir dados reais.
 

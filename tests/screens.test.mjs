@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { createServer } from 'vite'
 import { addMonth, today } from '../src/lib/calendar.ts'
+import { deliver, ConnectionFailure } from '../src/lib/delivery.ts'
+import { mutation } from '../src/lib/mutation.ts'
 import { monthOf } from '../src/lib/logic.ts'
 
 test('Vite resolve a simulação e React mostra as telas de cada perfil com dados fictícios', async () => {
@@ -17,7 +19,7 @@ test('Vite resolve a simulação e React mostra as telas de cada perfil com dado
   try {
     const client = await server.transformRequest('/src/lib/demo.ts')
     assert.match(client.code, /pglite/)
-    const { accounts, readDemo } = await server.ssrLoadModule('/src/lib/demo.ts')
+    const { accounts, readDemo, writeDemo } = await server.ssrLoadModule('/src/lib/demo.ts')
     const month = addMonth(monthOf(today()), 1)
     const render = async (page, index, team = 'som') => {
       const { default: Component } = await server.ssrLoadModule('/src/pages/' + page + '.tsx')
@@ -41,9 +43,38 @@ test('Vite resolve a simulação e React mostra as telas de cada perfil com dado
     assert.match(review, /Caio Exemplo/)
     assert.match(review, /Bia Teste/)
     assert.match(review, /Revisar/)
-    assert.match(await render('Admin', 0), /Calendário da equipe/)
+    const adminPage = await render('Admin', 0)
+    assert.match(adminPage, /Calendário da equipe/)
+    assert.match(adminPage, /Postos da escala de referência/)
+    assert.match(adminPage, /Oficial/)
+    assert.match(await render('Common', 0), /Conferir uma repetição/)
+    assert.equal(await render('Common', 4), '')
     assert.match(await render('Register', 0), /Cadastros/)
     assert.match(await render('History', 0), /Histórico/)
+
+    // Exercise an actual commit followed by a lost acknowledgement with RLS enabled.
+    const account = accounts[4].id
+    const { data } = await readDemo(account)
+    const row = { ...data.blocks[0], id: crypto.randomUUID(), shift: 'morning', updated_at: '' }
+    const command = { table: 'blocks', row, create: true }
+    let writes = 0
+    const attempt = {
+      command, ready: true, current: data,
+      send: async () => {
+        await writeDemo(account, mutation(command))
+        writes++
+        throw new ConnectionFailure()
+      },
+      refresh: async () => (await readDemo(account)).data,
+    }
+    assert.equal((await deliver(attempt)).saved, true)
+    const after = await attempt.refresh()
+    assert.equal((await deliver({ ...attempt, current: after })).saved, true)
+    assert.equal(writes, 1)
+    assert.equal(after.blocks.filter(b => b.id === row.id).length, 1)
+    assert.equal(after.confirmations[0].needs_review, true)
+    assert.equal((await readDemo(accounts[1].id)).data.blocks.length, 0)
+    assert.equal((await readDemo(accounts[2].id)).data.blocks.length, 0)
   } finally {
     await server.close()
   }

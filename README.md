@@ -32,6 +32,22 @@ Para conectar uma instalação de testes, siga a [conferência antes da homologa
 
 **Ministério e Administração são graus distintos.** Cada comunicado identifica o grau de origem. Nenhum desses graus concede automaticamente permissão para aprovar serviços ou consultar as indisponibilidades de outras pessoas.
 
+## Conferência de estrutura e serviços
+
+Em **Cadastros**, o administrador pode abrir a ficha de cada pessoa e conferir os vínculos do mês, os graus e as confirmações. Em **Visão da equipe**, os responsáveis podem selecionar uma data para ver os postos da referência importada. Uma designação na referência não confirma a disponibilidade.
+
+Em **Comum e serviços**, a administração do aplicativo pode consultar a estrutura da versão anterior. A demonstração inclui exemplos fictícios de cargos e serviços. Organistas aparece como exemplo de cargo independente. Não há rodízio nem cadastro ativo dessa equipe na primeira etapa.
+
+A [consulta de estrutura](supabase/estrutura_dyad.sql) foi testada com dados fictícios do modelo em português. Antes de usá-la, valide os nomes, tipos, vínculos e permissões em uma cópia isolada. Execute em leitura com os parâmetros $1 (identificador da comum antiga) e $2 (identificador da congregação de destino conferido previamente). O valor JSON da coluna `estrutura` é a entrada da consulta local. O aplicativo confere o nome e o identificador de destino e recusa campos inesperados. O arquivo fica em memória e é descartado ao sair da tela. A operação não grava dados no banco. A prévia dos dias fixos usa datas civis e não cria eventos.
+
+## Conexão e recuperação
+
+Se a atualização falhar durante o preenchimento, mantenha a tela aberta. A agenda pode estar desatualizada. Quando a conexão voltar, confira os dados antes de tentar salvar novamente. O aplicativo não guarda o formulário em disco nem reenvia alterações sozinho. Se o servidor confirmar a gravação e falhar só a atualização da agenda, aguarde a atualização da lista. Perda de acesso, troca de usuário, saída da tela e recarga podem descartar o formulário.
+
+Para testar, abra `/?teste=rede` no servidor local de demonstração. Em uma indisponibilidade, selecione **Sem conexão**, tente salvar e confira os campos. Volte a **Normal**. Teste também **Falhar antes de salvar** e **Perder a resposta após salvar**. No primeiro caso o formulário permite nova tentativa. No segundo, uma leitura confere o resultado sem duplicar o registro. Os controles de teste não fazem parte da compilação de produção.
+
+Consulte também o [ensaio de recuperação em memória](supabase/RECUPERACAO.md).
+
 ## Conferência com o Excel
 
 O administrador pode importar uma referência `ccb-escala/v1` gerada pelo [extrator local do Excel](tools/excel/README.md). Confira a equipe, o mês, a versão e os avisos na prévia antes de confirmar. Nomes ambíguos ou sem vínculo válido na data impedem a importação.

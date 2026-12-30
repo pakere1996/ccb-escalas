@@ -75,12 +75,16 @@ export async function writeDemo(account:string,op:Mutation) {
     if(op.kind==='update'){
       args.push(op.id)
       sql='update '+name+' as dest set ('+cols+') = row('+values+') from '+from+' where dest.id=$2'
-      if(op.version){ args.push(op.version);sql+=' and dest.updated_at=$3' }
+      if (op.expected) {
+        args.push(JSON.stringify(op.expected))
+        sql += ' and to_jsonb(dest) @> $3::jsonb'
+      }
+      if(op.version){ args.push(op.version);sql+=' and dest.updated_at=$'+args.length }
     }else{
       sql='insert into '+name+' ('+cols+') select '+values+' from '+from
       if(op.kind==='upsert') sql+=' on conflict ('+op.conflict+') do update set '+cols.map(c=>c+'=excluded.'+c).join(',')
     }
     const result=await tx.query(sql+' returning 1 as saved',args)
-    if(result.rows.length!==1) throw Error('Registro indisponível')
+    if(result.rows.length!==1) throw Object.assign(Error('Registro indisponível'), { code: 'PGRST116' })
   })
 }

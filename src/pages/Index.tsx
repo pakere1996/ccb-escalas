@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
-import { CalendarDays,CalendarPlus2,ChartNoAxesCombined,ContactRound,History,LogOut,Users,Menu,X } from 'lucide-react'
+import { CalendarDays,CalendarPlus2,ChartNoAxesCombined,ContactRound,History,Building2,LogOut,Users,Menu,X } from 'lucide-react'
 import { Link,NavLink,useNavigate,useLocation } from 'react-router-dom'
 import { demo } from '@/lib/supabase'
 import { addMonth,today } from '@/lib/calendar'
 import { canManage,current,monthOf } from '@/lib/logic'
 import { teamNames,teams,type ScreenProps,type Workspace,type Team,type Save } from '@/types/model'
-import { Brand,Period } from '@/components/Shared'
+import { Brand,ConnectionNotice,Period } from '@/components/Shared'
 type Props=Workspace & {busy:boolean;save:Save;leave:()=>void;switchDemo:(s:string)=>void;userId:string;
   children:(context:{props:ScreenProps;mine:Team[];managed:Team[];extras:boolean;home:string;pathname:string})=>React.ReactNode
 }
@@ -28,6 +28,7 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
     {to:'/painel',title:'Visão da equipe',icon:ChartNoAxesCombined,show:!!managed.length},
     {to:'/extras',title:'Serviços extras',icon:CalendarPlus2,show:extras},
     {to:'/cadastros',title:'Cadastros',icon:Users,show:me.admin},
+    {to:'/comum',title:'Comum e serviços',icon:Building2,show:me.admin},
     {to:'/historico',title:'Histórico',icon:History,show:me.admin},
     {to:'/perfil',title:'Meu perfil',icon:ContactRound,show:true}
   ].filter(p=>p.show)
@@ -35,6 +36,8 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
   const props={data,me,org,month,team,busy,save}
   const pending=data.reports.filter(r=>me.admin?r.status==='pending':r.person_id===me.id&&r.status==='adjust').length
   return <div className="layout">
+    {import.meta.env.DEV && demo && new URLSearchParams(window.location.search).get('texto') === '200' &&
+      <style>{'html {font-size:200%}'}</style>}
     <header className="mobile"><Brand/><button aria-label={open?'Fechar menu':'Abrir menu'} aria-expanded={open} onClick={()=>setOpen(!open)}>{open?<X/>:<Menu/>}</button></header>
     {open&&<button className="scrim" aria-label="Fechar navegação" onClick={()=>setOpen(false)}/>}
     <aside className={open?'open':''}>
@@ -52,9 +55,10 @@ export default function Index({data,org,me,busy,save,leave,switchDemo,userId,chi
       <div className="split page-head"><div><small className="eyebrow">{org}</small><h1>{pages.find(p=>p.to===pathname)?.title}</h1></div>
         <div className="line toolbar">
           {group&&!!options.length&&<select aria-label="Equipe" value={team} onChange={e=>choose(e.target.value as Team)}>{options.map(t=><option key={t} value={t}>{teamNames[t]}</option>)}</select>}
-          {(group||pathname==='/extras')&&<Period month={month} set={setMonth}/>}
+          {(group||pathname==='/extras'||pathname==='/comum'||pathname==='/cadastros')&&<Period month={month} set={setMonth}/>}
         </div>
       </div>
+      <ConnectionNotice/>
       {children({props,mine,managed,extras,home,pathname})}
       <footer>Horário de Goiânia · CCB Escalas</footer>
     </main>

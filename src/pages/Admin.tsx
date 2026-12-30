@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { ConnectionContext } from '@/hooks/useSupabase'
+import { useContext, useState } from 'react'
 import { ArrowLeft, CalendarPlus2, Download, UserRoundPen } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { CalendarGrid, Empty, Modal } from '@/components/Shared'
@@ -6,7 +7,7 @@ import ReferencePanel from '@/components/ReferencePanel'
 import { applies, daysOf, today } from '@/lib/calendar'
 import { coverage } from '@/lib/reference'
 import { canManage, conflicts, current, fmt, label, monthOf, nameOf, responseLabels, roster, scope, stamp, statusFor } from '@/lib/logic'
-import { grades, teamNames, type ScreenProps } from '@/types/model'
+import { grades, shifts, teamNames, type ScreenProps } from '@/types/model'
 import Dashboard from './Dashboard'
 
 const filters = {
@@ -28,6 +29,7 @@ const responseStyles = {
 
 export default function Admin(props: ScreenProps) {
   const { me, data, team, month, busy } = props
+  const stale = useContext(ConnectionContext)?.stale ?? false
   const [filter, setFilter] = useState<keyof typeof filters>('all')
   const [selected, select] = useState('')
   const [assisted, assist] = useState('')
@@ -74,14 +76,15 @@ export default function Admin(props: ScreenProps) {
       p.blocks.filter(b => applies(b, date)).map(b => ({ name: p.name, block: b }))
     )
     const services = extras.filter(r => r.date === date)
-    const mark = entries.some(e => !e.block.uncertain) ? 'blocked' : entries.length ? 'maybe' : services.length ? 'extra' : ''
-    return { date, entries, services, mark }
+    const assignments = snapshot?.assignments.filter(a => a.date === date) ?? []
+    const mark = entries.some(e => !e.block.uncertain) ? 'blocked' : entries.length ? 'maybe' : services.length ? 'extra' : assignments.length ? 'assigned' : ''
+    return { date, entries, services, mark, assignments }
   })
   const day = calendar.find(d => d.date === selected) ?? calendar.find(d => flags.some(f => f.date === d.date))
     ?? calendar.find(d => d.mark) ?? calendar.find(d => d.date === today()) ?? calendar[0]
 
   function download() {
-    if (!me.admin) return
+    if (!me.admin || stale) return
     const output = {
       format: 'ccb-disponibilidade/v1', team, month, timezone: 'America/Sao_Paulo',
       members: people.map(p => ({ membership_id: p.m.id, name: p.name, status: p.status })),
@@ -107,17 +110,17 @@ export default function Admin(props: ScreenProps) {
       </div>
       <div className="grid grid-cols-3 gap-3">
         {[[confirmed, 'Confirmaram'], [pending, 'Sem resposta'], [revisit, 'Revisar ou confirmar']].map(([count, text]) =>
-          <div key={text} className="min-w-0 border-l-2 border-teal-100 pl-2 sm:pl-4">
-            <strong className="block text-2xl tabular-nums text-teal-900 sm:text-3xl">{count}</strong>
+          <div key={text} className="min-w-0 border-l-2 border-border pl-2 sm:pl-4">
+            <strong className="block text-2xl tabular-nums text-primary sm:text-3xl">{count}</strong>
             <span className="block break-words text-sm text-slate-600">{text}</span>
           </div>)}
       </div>
       <div>
-        <progress className="block h-2 w-full overflow-hidden rounded-full accent-teal-700"
+        <progress className="block h-2 w-full overflow-hidden rounded-full accent-primary"
           aria-label="Confirmações válidas" value={confirmed} max={people.length || 1}/>
         <div className="split mt-2 text-sm">
           <span className="muted">{confirmed} de {people.length} com confirmação válida</span>
-          <a href="#conflitos" className="font-semibold text-teal-800 underline underline-offset-4">
+          <a href="#conflitos" className="font-semibold text-primary underline underline-offset-4">
             {snapshot ? 'Alertas da escala (' + (flags.length + gaps.length) + ')' : 'Escala não verificada'}
           </a>
         </div>
@@ -130,12 +133,13 @@ export default function Admin(props: ScreenProps) {
         <CalendarGrid month={month} selected={day?.date} select={select} cell={date => {
           const d = calendar.find(item => item.date === date)
           if (!d?.mark) return ['', 'Sem registros']
-          return [d.mark, d.entries.length + ' restrições, ' + d.services.length + ' serviços extras']
+          return [d.mark, d.entries.length + ' restrições, ' + d.services.length + ' serviços extras, ' + d.assignments.length + ' designações']
         }}/>
         <div className="line text-sm">
           <span className="inline-flex items-center gap-1.5"><i className="dot red"/>Restrição</span>
           <span className="inline-flex items-center gap-1.5"><i className="dot yellow"/>A confirmar</span>
           <span className="inline-flex items-center gap-1.5"><i className="dot green"/>Extra</span>
+          {snapshot && <span className="inline-flex items-center gap-1.5"><i className="dot text-sky-900"/>Escala</span>}
         </div>
         {extras.length > 0 && <div className="line text-sm">
           <span className="muted">Dias com extras</span>
@@ -143,13 +147,23 @@ export default function Admin(props: ScreenProps) {
             <button key={date} className="rounded-lg bg-emerald-50 p-2 font-semibold text-teal-900"
               onClick={() => select(date)}>{fmt(date).slice(0, 5)}</button>)}
         </div>}
-        {waiting > 0 && <Link to="/extras" className="text-sm font-semibold text-teal-800 underline underline-offset-4">
+        {waiting > 0 && <Link to="/extras" className="text-sm font-semibold text-primary underline underline-offset-4">
           Comunicados em revisão ou ajuste ({waiting})
         </Link>}
       </section>
       {day && <section className="panel stack min-w-0" aria-live="polite">
         <div className="split"><h2>{fmt(day.date)}</h2><span className="muted text-sm">Detalhes do dia</span></div>
         {!day.mark && <Empty>Sem restrições ou extras confirmados neste dia.</Empty>}
+        {!!day.assignments.length && <div className="stack">
+          <h3>Postos da escala de referência</h3>
+          {day.assignments.map((a, i) => {
+            const link = data.memberships.find(m => m.id === a.membership_id && m.org_id === me.org_id && m.team === team)
+            return <div key={i} className="border-l-2 border-primary pl-3">
+              <p className="muted">{a.service} · {shifts[a.shift]}</p>
+              <strong>{a.post}</strong> · {link ? nameOf(data, link.person_id) : 'Vínculo a conferir'}
+            </div>
+          })}
+        </div>}
         {day.services.map(r => <div key={r.id} className="rounded-xl bg-teal-50 p-3 text-teal-950">
           <strong className="line"><CalendarPlus2 size={17}/>{r.service}</strong>
           <p className="mt-1 text-sm">{r.time || 'Horário a confirmar'} · {grades[r.grade]}</p>
@@ -192,12 +206,12 @@ export default function Admin(props: ScreenProps) {
     {me.admin && <section className="panel split">
       <div><h2>Integração com o Codex</h2>
         <p className="muted text-sm">Disponibilidades e extras desta equipe em JSON.</p></div>
-      <button className="secondary" onClick={() => setExporting(true)} disabled={busy}><Download size={17}/>Exportar JSON</button>
+      <button className="secondary" onClick={() => setExporting(true)} disabled={busy || stale}><Download size={17}/>Exportar JSON</button>
       {exporting && <Modal title="Exportar para uso interno" onClose={() => setExporting(false)}>
         <p><strong>{teamNames[team]} · {label(month)}</strong></p>
         <p>O arquivo local contém nomes, vínculos, respostas, restrições por dia e extras confirmados. Guarde-o em local privado. Nenhuma mensagem será enviada.</p>
         <div className="line">
-          <button className="action" onClick={download}>Baixar JSON</button>
+          <button className="action" onClick={download} disabled={stale}>Baixar JSON</button>
           <button className="secondary" onClick={() => setExporting(false)}>Cancelar</button>
         </div>
       </Modal>}

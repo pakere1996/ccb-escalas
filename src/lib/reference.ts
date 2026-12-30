@@ -2,7 +2,7 @@ import { isDate } from './calendar.ts'
 import { services, shifts, teams } from '../types/model.ts'
 import type { Assignment, Membership, Person, Report, Shift, Snapshot, Team } from '../types/model.ts'
 
-const posts: Record<Team, string[]> = {
+export const posts: Record<Team, string[]> = {
   som: ['Oficial', 'R.J.M.'],
   porta: ['Principal', 'Lateral', 'Lateral (apoio)', 'R.J.M.'],
   porteiros: ['Central', 'Lateral/banheiro', 'Pátio'],

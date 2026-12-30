@@ -124,14 +124,18 @@ test('avisos dos dois graus podem coincidir no mesmo dia ou no mesmo local em at
   assert.deepEqual(similar([report, other, earlier, later, ...ignored], report), [other, earlier, later])
 })
 
-test('confirmações e referências usam chaves distintas e preservam campos gerados pelo banco', () => {
+test('confirmações usam a chave mensal e referências protegem a versão exibida na prévia', () => {
   assert.deepEqual(mutation({ table: 'confirmations', row: { ...confirmation, needs_review: true } }), {
     kind: 'upsert', table: 'confirmations', conflict: 'membership_id,month',
     payload: { org_id: 'o1', membership_id: 'm1', month },
   })
   assert.deepEqual(mutation({ table: 'snapshots', row: snapshot }), {
-    kind: 'upsert', table: 'snapshots', conflict: 'org_id,team,month',
-    payload: { org_id: 'o1', team: 'som', month, version: 'v1', assignments: [assignment], warnings: [] },
+    kind: 'update', table: 'snapshots', id: snapshot.id, version: snapshot.updated_at,
+    payload: { version: 'v1', assignments: [assignment], warnings: [] },
+  })
+  const { updated_at, ...payload } = snapshot
+  assert.deepEqual(mutation({ table: 'snapshots', row: snapshot, create: true }), {
+    kind: 'insert', table: 'snapshots', payload,
   })
 })
 

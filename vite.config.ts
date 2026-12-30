@@ -12,7 +12,7 @@ export default defineConfig(() => ({
   },
   optimizeDeps: {
     include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
-    exclude: ["@electric-sql/pglite"],
+    exclude: ["@electric-sql/pglite", "zod"],
   },
   plugins: [
     {
@@ -29,6 +29,7 @@ export default defineConfig(() => ({
       "@": path.resolve(__dirname, "./src"),
       // Resolve the ESM entry using Node, including pnpm junctions on Windows.
       // Keep its WASM and data files next to it without Vite prebundling.
+      "zod": fileURLToPath(import.meta.resolve("zod")),
       "@electric-sql/pglite": fileURLToPath(import.meta.resolve("@electric-sql/pglite")),
     },
   },

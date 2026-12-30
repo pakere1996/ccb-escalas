@@ -36,7 +36,7 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
       const result = parseReference(await file.text(), team, month, data.people, data.memberships)
       setPreview({
         ...result, team, month, id: snapshot?.id ?? crypto.randomUUID(),
-        org_id: me.org_id, updated_at: new Date().toISOString(),
+        org_id: me.org_id, updated_at: snapshot?.updated_at ?? '',
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível abrir o arquivo.')
@@ -47,7 +47,7 @@ function ReferenceImport({ data, me, team, month, busy, save, snapshot }: Props)
 
   async function apply() {
     if (!preview || !me.admin || preview.org_id !== me.org_id || team !== preview.team || month !== preview.month) return
-    if (await save({ table: 'snapshots', row: preview }, 'Referência atualizada. A planilha continua intacta.')) {
+    if (await save({ table: 'snapshots', row: preview, create: !preview.updated_at }, 'Referência atualizada. A planilha continua intacta.')) {
       setPreview(null)
     }
   }

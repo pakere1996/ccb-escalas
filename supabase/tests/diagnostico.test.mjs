@@ -28,6 +28,8 @@ test('Diagnóstico em leitura distingue ambiente novo, parcial, legado e primeir
   assert.equal(empty.cenario,'sem_tabelas_ccb')
   assert.equal(empty.auth_users,false)
   assert.equal(empty.papeis_supabase,false)
+  assert.equal(empty.tabelas_dyad,0)
+  assert.equal(empty.nomes_dyad,null)
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -85,4 +87,80 @@ test('Diagnóstico em leitura distingue ambiente novo, parcial, legado e primeir
   assert.deepEqual(changed.colunas_faltando_etapa1,['ccb_snapshots'])
   assert.deepEqual(changed.politicas_divergentes,['ccb_reports'])
   assert.deepEqual(changed.gatilhos_divergentes,['ccb_confirmations'])
+})
+
+const dyad = [
+  'voluntarios','funcoes','postos','comum_congregacao','comum_cargo','tipos_servico',
+  'dias_servico','eventos','necessidades_evento','escalas','indisponibilidades','trocas',
+  'regras_rodizio','notificacoes','avisos','datas_bloqueadas'
+]
+
+async function checkBlocked(db, before) {
+  await assert.rejects(db.exec(migration), /Possível legado Dyad/)
+  await db.exec('rollback')
+  assert.deepEqual(await inspect(db), before)
+}
+
+test('Cada tabela pública do modelo Dyad interrompe a migração mesmo isolada', async t => {
+  const db = new PGlite()
+  t.after(() => db.close())
+  await db.exec(`
+    create schema outro;
+    create table outro.voluntarios (id integer);
+    create table public.amostra (id integer);
+  `)
+  assert.equal((await inspect(db)).cenario, 'sem_tabelas_ccb')
+  for (const name of dyad) {
+    await db.exec(`alter table public.amostra rename to ${name}`)
+    const partial = await inspect(db)
+    assert.equal(partial.cenario, 'possivel_legado_dyad')
+    assert.equal(partial.tabelas_dyad, 1)
+    assert.deepEqual(partial.nomes_dyad, [name])
+    assert.deepEqual(partial.sem_rls, [name])
+    await checkBlocked(db, partial)
+    await db.exec(`alter table public.${name} rename to amostra`)
+  }
+})
+
+test('Em bases mistas o alerta Dyad prevalece e o bloqueio preserva os acessos', async t => {
+  const db = new PGlite()
+  t.after(() => db.close())
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create schema auth;
+    create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb);
+    create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+  `)
+  await db.exec(legacy)
+  await db.exec(dyad.map(name => `create table public.${name} (id integer);`).join('\n'))
+  await db.exec(`
+    alter table public.voluntarios enable row level security;
+    grant select on public.profiles, public.escalas to anon;
+    grant update(id) on public.eventos to authenticated;
+    set role authenticated;
+  `)
+  const mixed = await inspect(db)
+  await db.exec('reset role')
+  assert.equal(mixed.cenario, 'possivel_legado_dyad')
+  assert.equal(mixed.tabelas_legado, 7)
+  assert.equal(mixed.tabelas_dyad, 16)
+  assert.deepEqual(mixed.nomes_dyad, [...dyad].sort())
+  assert.deepEqual(mixed.sem_rls, dyad.filter(name => name !== 'voluntarios').sort())
+  assert.deepEqual(mixed.privilegios_anon, ['escalas','profiles'])
+  assert.deepEqual(mixed.privilegios_autenticado, ['eventos'])
+  assert.equal(mixed.politicas_divergentes, null)
+  assert.equal(mixed.gatilhos_divergentes, null)
+  assert.equal(mixed.colunas_faltando_etapa1, null)
+  await checkBlocked(db, mixed)
+  await db.exec('create schema outro')
+  await db.exec(dyad.map(name => `alter table public.${name} set schema outro;`).join('\n'))
+  await db.exec(migration)
+  await db.exec('alter table outro.avisos set schema public')
+  const current = await inspect(db)
+  assert.equal(current.cenario, 'possivel_legado_dyad')
+  assert.equal(current.tabelas_legado, 7)
+  assert.equal(current.tabelas_etapa1, 9)
+  assert.deepEqual(current.nomes_dyad, ['avisos'])
+  await checkBlocked(db, current)
 })

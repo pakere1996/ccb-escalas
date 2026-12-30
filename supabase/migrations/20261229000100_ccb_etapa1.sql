@@ -1,9 +1,24 @@
 -- Etapa 1. Aplicar à parte do schema.sql histórico, depois de conferir o projeto.
 begin;
+set local search_path = pg_catalog, public;
+-- Preservar bases antigas ou mistas antes de criar objetos ou revogar acesso.
+do $$
+begin
+  if exists (
+    select from pg_catalog.pg_tables where schemaname='public' and tablename in (
+      'voluntarios','funcoes','postos','comum_congregacao','comum_cargo','tipos_servico',
+      'dias_servico','eventos','necessidades_evento','escalas','indisponibilidades','trocas',
+      'regras_rodizio','notificacoes','avisos','datas_bloqueadas'
+    )
+  ) then
+    raise exception 'Possível legado Dyad em public. Interromper a migração e revisar em homologação.';
+  end if;
+end;
+$$;
+
 create schema ccb_private;
 revoke all on schema ccb_private from public, anon, authenticated;
 alter default privileges in schema ccb_private revoke execute on functions from public;
-set local search_path = pg_catalog, public;
 
 -- O legado não tem congregação. Nunca considerar um papel legado como acesso
 -- à nova aplicação. Se encontrado, preservar os dados e fechar a API antiga.

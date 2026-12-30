@@ -19,17 +19,27 @@ with esperado(grupo, tabela, colunas, politicas, gatilhos) as (
     ('etapa1','ccb_reports','id org_id grade_id grade person_id date time service location teams teams_known details status updated_at',4,2),
     ('etapa1','ccb_snapshots','id org_id team month version assignments warnings updated_at',2,3),
     ('etapa1','ccb_audit','id org_id actor_id entity record_id action created_at changes',1,0)
+  union all
+  select 'dyad', nome, null, null, null from unnest(array[
+    'voluntarios','funcoes','postos','comum_congregacao','comum_cargo','tipos_servico',
+    'dias_servico','eventos','necessidades_evento','escalas','indisponibilidades','trocas',
+    'regras_rodizio','notificacoes','avisos','datas_bloqueadas'
+  ]) as dyad(nome)
 ), ambiente as (
   select
     to_regnamespace('ccb_private') is not null as esquema_etapa1,
-    to_regclass('auth.users') is not null as auth_users,
+    a.id is not null as auth_users,
     (select oid from pg_catalog.pg_roles where rolname = 'anon') as anon,
     (select oid from pg_catalog.pg_roles where rolname = 'authenticated') as autenticado,
     coalesce((
       select case t.tgenabled when 'D' then 'desativado' when 'R' then 'replica' else 'ativo' end
       from pg_catalog.pg_trigger t
-      where t.tgrelid = to_regclass('auth.users') and t.tgname = 'on_auth_user_created' and not t.tgisinternal
+      where t.tgrelid = a.id and t.tgname = 'on_auth_user_created' and not t.tgisinternal
     ), 'ausente') as gatilho_auth_legado
+  from (select (
+    select oid from pg_catalog.pg_class
+    where relnamespace = to_regnamespace('auth') and relname = 'users'
+  ) as id) a
 ), inventario as (
   select e.grupo, e.tabela, c.oid is not null as presente, c.relrowsecurity as rls,
     -- Mesmas duas assinaturas e os mesmos sete nomes do preâmbulo da migração.
@@ -51,6 +61,8 @@ with esperado(grupo, tabela, colunas, politicas, gatilhos) as (
   select
     count(*) filter (where grupo='legado' and presente)::int as tabelas_legado,
     count(*) filter (where grupo='etapa1' and presente)::int as tabelas_etapa1,
+    count(*) filter (where grupo='dyad' and presente)::int as tabelas_dyad,
+    array_agg(tabela order by tabela) filter (where grupo='dyad' and presente) as nomes_dyad,
     bool_or(tabela='profiles' and assinatura) as politica_perfis,
     bool_or(tabela='availabilities' and assinatura) as politica_disponibilidades,
     array_agg(tabela order by tabela) filter (where presente and not rls) as sem_rls,
@@ -66,6 +78,7 @@ with esperado(grupo, tabela, colunas, politicas, gatilhos) as (
 )
 select
   case
+    when tabelas_dyad>0 then 'possivel_legado_dyad'
     when tabelas_etapa1=9 and esquema_etapa1 and not etapa1_divergente then 'etapa_1_detectada'
     when tabelas_etapa1>0 or esquema_etapa1 then 'etapa_1_parcial_ou_divergente'
     when tabelas_legado=0 then 'sem_tabelas_ccb'
@@ -75,5 +88,6 @@ select
   auth_users, anon is not null and autenticado is not null as papeis_supabase,
   gatilho_auth_legado, esquema_etapa1, tabelas_legado, tabelas_etapa1,
   politica_perfis, politica_disponibilidades, sem_rls, politicas_divergentes,
-  gatilhos_divergentes, colunas_faltando_etapa1, privilegios_anon, privilegios_autenticado
+  gatilhos_divergentes, colunas_faltando_etapa1, privilegios_anon, privilegios_autenticado,
+  tabelas_dyad, nomes_dyad
 from resumo cross join ambiente;

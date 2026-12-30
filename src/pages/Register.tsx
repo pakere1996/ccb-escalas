@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { ChevronRight, Pencil, UserPlus, Users } from 'lucide-react'
+import { ChevronRight, Eye, Pencil, UserPlus, Users } from 'lucide-react'
 import { Modal } from '@/components/Shared'
 import { activeInMonth, today } from '@/lib/calendar'
-import { fmt, label } from '@/lib/logic'
+import { fmt, label, statusFor, responseLabels } from '@/lib/logic'
 import {
   grades, teamNames, teams, type Grade, type Membership, type Person, type ScreenProps, type Team,
 } from '@/types/model'
@@ -34,7 +34,7 @@ function PersonForm({ person, me, data, busy, save, onSaved }: PersonFormProps) 
     event.preventDefault()
     if (busy || badId || !name) return
     const row = self ? { ...me, name } : { ...draft, name, user_id: userId }
-    if (await save({ table: 'people', row, create: !person }, 'Cadastro salvo.')) onSaved(row)
+    if (await save({ table: 'people', row, create: !person, original: person }, 'Cadastro salvo.')) onSaved(row)
   }
 
   return <form className="stack" onSubmit={submit}>
@@ -81,6 +81,7 @@ function PersonForm({ person, me, data, busy, save, onSaved }: PersonFormProps) 
 type LinksProps = Pick<ScreenProps, 'data' | 'busy' | 'save'> & { person: Person }
 function Links({ person, data, busy, save }: LinksProps) {
   const [member, setMember] = useState<Membership | null>(null)
+  const [original, setOriginal] = useState<Membership>()
   const members = data.memberships.filter(m => m.person_id === person.id && m.org_id === person.org_id)
   const degrees = data.grades.filter(g => g.person_id === person.id && g.org_id === person.org_id)
   const invalid = member?.ends_on && member.ends_on < member.starts_on
@@ -88,8 +89,8 @@ function Links({ person, data, busy, save }: LinksProps) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!member || busy || invalid) return
-    const create = !members.some(m => m.id === member.id)
-    if (await save({ table: 'memberships', row: member, create }, 'Vínculo da equipe salvo.')) setMember(null)
+    const create = !original
+    if (await save({ table: 'memberships', row: member, create, original }, 'Vínculo da equipe salvo.')) setMember(null)
   }
 
   if (member) return <form className="stack" onSubmit={submit}>
@@ -125,10 +126,10 @@ function Links({ person, data, busy, save }: LinksProps) {
       {teams.map(team => {
         const m = members.find(record => record.team === team)
         return <button type="button" className="flex w-full items-center justify-between gap-2 border-b py-3 text-left"
-          key={team} disabled={busy} onClick={() => setMember(m ?? {
+          key={team} disabled={busy} onClick={() => { setOriginal(m); setMember(m ?? {
             id: crypto.randomUUID(), person_id: person.id, org_id: person.org_id, team,
             starts_on: today(), ends_on: null, manager: false,
-          })}>
+          }) }}>
           <span>{teamNames[team]}
             <small className="muted block">{m ? [m.manager ? 'Responsável' : 'Integrante', fmt(m.starts_on),
               m.ends_on ? 'até ' + fmt(m.ends_on) : 'sem prazo'].join(' · ') : 'Vincular à equipe'}</small>
@@ -148,7 +149,7 @@ function Links({ person, data, busy, save }: LinksProps) {
             id: previous?.id ?? crypto.randomUUID(), org_id: person.org_id, person_id: person.id,
             grade, active: !previous?.active,
           }
-          return save({ table: 'grades', row, create: !previous }, 'Grau atualizado.')
+          return save({ table: 'grades', row, create: !previous, original: previous }, 'Grau atualizado.')
         }
         return <div className="split border-b py-2" key={grade}>
           <span>{grades[grade]} <small className="muted">{previous?.active ? 'Ativo' : 'Inativo'}</small></span>
@@ -160,9 +161,9 @@ function Links({ person, data, busy, save }: LinksProps) {
   </div>
 }
 
-type Editor = { view: 'profile'; person?: Person } | { view: 'links'; person: Person }
+type Editor = { view: 'details'; person: Person } | { view: 'profile'; person?: Person } | { view: 'links'; person: Person }
 
-export default function Register({ data, me, month, save, busy }: ScreenProps) {
+export default function Register({ data, me, month, save, busy, org }: ScreenProps) {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [query, setQuery] = useState('')
   const [team, setTeam] = useState<Team | ''>('')
@@ -171,6 +172,7 @@ export default function Register({ data, me, month, save, busy }: ScreenProps) {
 
   if (!me.active || !me.admin) return <p className="panel">Cadastro restrito à administração do aplicativo.</p>
 
+  const selected = editor?.view === 'details' ? data.people.find(p => p.org_id === me.org_id && p.id === editor.person.id) : undefined
   const rows = data.people
     .filter(p => p.org_id === me.org_id && searchKey(p.name).includes(searchKey(query)))
     .filter(p => !state || (state === 'inactive' ? !p.active : p.active && (state !== 'pending' || !p.user_id)))
@@ -180,7 +182,11 @@ export default function Register({ data, me, month, save, busy }: ScreenProps) {
       degrees: data.grades.filter(g => g.person_id === person.id && g.org_id === me.org_id && g.active),
     }))
     .filter(r => (!team || r.members.some(m => m.team === team)) && (!grade || r.degrees.some(g => g.grade === grade)))
-    .sort((a, b) => a.person.name.localeCompare(b.person.name, 'pt-BR'))
+    .sort((a, b) => {
+      const role = (entry: typeof a) => entry.members.map(m => teamNames[m.team]).sort().join(', ') || '￿'
+      return Number(b.person.admin) - Number(a.person.admin) || role(a).localeCompare(role(b), 'pt-BR') ||
+        a.person.name.localeCompare(b.person.name, 'pt-BR')
+    })
 
   return <div className="stack">
     <div className="split">
@@ -221,22 +227,51 @@ export default function Register({ data, me, month, save, busy }: ScreenProps) {
     {rows.map(({ person: p, degrees, members }) =>
       <article key={p.id} className="panel split">
         <div className="min-w-0">
-          <h3 className="font-semibold break-words">{p.name}{p.id === me.id && ' (você)'}</h3>
-          <p className="muted">{!p.active ? 'Cadastro inativo' : p.user_id ? 'Conta vinculada' : 'Convite pendente'}
-            {p.admin && ' · Administrador do aplicativo'}</p>
+          <h3 className="font-semibold break-words">{p.name}{p.id === me.id && ' (você)'}
+            {p.admin && <span className="badge ml-2">Admin</span>}</h3>
+          <p className="muted">{!p.active ? 'Cadastro inativo' : p.user_id ? 'Conta vinculada' : 'Convite pendente'}</p>
           {(members.length > 0 || degrees.length > 0) && <div className="line mt-2">
             {degrees.map(g => <span key={g.id} className="badge">{grades[g.grade]}</span>)}
             {members.map(m => <span key={m.id} className="badge">{teamNames[m.team]}{m.manager && ' · Responsável'}</span>)}
           </div>}
         </div>
         <div className="line">
+          <button type="button" className="secondary" aria-label={'Ver ficha de ' + p.name} disabled={busy}
+            onClick={() => setEditor({ view: 'details', person: p })}><Eye size={16} aria-hidden /> Ver ficha</button>
           <button type="button" className="secondary" aria-label={'Editar ' + p.name} disabled={busy}
             onClick={() => setEditor({ view: 'profile', person: p })}><Pencil size={16} aria-hidden /> Editar</button>
           <button type="button" className="secondary" aria-label={'Equipes e graus de ' + p.name} disabled={busy}
             onClick={() => setEditor({ view: 'links', person: p })}><Users size={16} aria-hidden /> Equipes e graus</button>
         </div>
       </article>)}
-    {editor && <Modal title={editor.view === 'links' ? editor.person.name : editor.person ? 'Editar cadastro' : 'Nova pessoa'}
+    {selected && <Modal title={selected.name} onClose={() => setEditor(null)}>
+      <div className="stack">
+        <div><small className="eyebrow">Comum</small><h3>{org}</h3></div>
+        <div><h3>Acesso ao aplicativo</h3>
+          <p>{!selected.active ? 'Cadastro inativo' : !selected.user_id ? 'Convite pendente' : 'Conta vinculada'}</p>
+          <p>{selected.admin ? 'Administrador do aplicativo' : 'Acesso conforme vínculos'}</p>
+        </div>
+        <div><h3>Graus na congregação</h3>
+          <p>{data.grades.filter(g => g.org_id === me.org_id && g.person_id === selected.id && g.active)
+            .map(g => grades[g.grade]).join(' e ') || 'Nenhum grau ativo informado'}</p>
+        </div>
+        <div className="stack"><h3>Equipes em {label(month)}</h3>
+          {data.memberships.filter(m => m.org_id === me.org_id && m.person_id === selected.id && activeInMonth(m, month))
+            .map(m => <div className="record" key={m.id}>
+              <strong>{teamNames[m.team]} · {m.manager ? 'Responsável' : 'Integrante'}</strong>
+              <p className="muted">Desde {fmt(m.starts_on)}{m.ends_on ? ' até ' + fmt(m.ends_on) : ''}</p>
+              {selected.active && <p className="badge mt-2">{responseLabels[statusFor(data, m, month)]}</p>}
+            </div>)}
+          {!data.memberships.some(m => m.org_id === me.org_id && m.person_id === selected.id && activeInMonth(m, month)) &&
+            <p className="muted">Nenhum vínculo neste mês.</p>}
+        </div>
+        <div className="line">
+          <button className="secondary" onClick={() => setEditor({ view: 'profile', person: selected })}>Editar cadastro</button>
+          <button className="action" onClick={() => setEditor({ view: 'links', person: selected })}>Equipes e graus</button>
+        </div>
+      </div>
+    </Modal>}
+    {editor && editor.view !== 'details' && <Modal title={editor.view === 'links' ? editor.person.name : editor.person ? 'Editar cadastro' : 'Nova pessoa'}
       onClose={() => { if (!busy) setEditor(null) }}>
       {editor.view === 'profile' ?
         <PersonForm person={editor.person} me={me} data={data} save={save} busy={busy}

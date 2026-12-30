@@ -36,7 +36,7 @@ export type Tables = {
 export type Data = { [K in keyof Tables]: Tables[K][] }
 export type Workspace = { data: Data; me: Person; org: string }
 export type Command = {
-  [K in Exclude<keyof Tables, 'audit'>]: { table: K; row: Tables[K]; create?: boolean }
+  [K in Exclude<keyof Tables, 'audit'>]: { table: K; row: Tables[K]; create?: boolean; original?: Tables[K] }
 }[Exclude<keyof Tables, 'audit'>]
 export type Save = (action: Command, message?: string) => Promise<boolean>
 export type ScreenProps = Workspace & {
