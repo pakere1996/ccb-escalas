@@ -22,6 +22,7 @@ function text(value, length = 160, optional = false) {
 function list(value, limit, check) {
   return Array.isArray(value) && value.length <= limit && value.every(check)
 }
+const label = (s, max) => text(s, max) && s === s.trim() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(s)
 
 // The private Worker is deployed on its own. Keep these aliases in sync with
 // serviceKey in src/lib/services.ts. Store only the original display values.
@@ -35,7 +36,6 @@ const reservedServices = new Set([
 ].map(serviceToken))
 
 function serviceSettings(data, team) {
-  const label = (s, max) => text(s, max) && s === s.trim() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(s)
   if (!fields(data, ['team', 'custom', 'members']) || data.team !== team
     || !list(data.custom, 48, s => label(s, 80) && !s.includes('+'))) return false
   const tokens = data.custom.map(serviceToken)
@@ -54,6 +54,46 @@ function day(value, month) {
   const date = new Date(value + 'T00:00:00Z')
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
+function teamSetup(data, team) {
+  const id = s => typeof s === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(s)
+  const unique = values => new Set(values).size === values.length
+  const uniqueNames = items => unique(items.map(item => folded(item.name).replace(/\s+/g, ' ')))
+  const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
+  const date = s => typeof s === 'string' && !s.startsWith('0000-') && day(s, s.slice(0, 7))
+  const period = ({start, end}) => (start === '' || date(start)) && (end === '' || date(end))
+    && (!start || !end || start <= end)
+  const named = item => id(item.id) && label(item.name, 64) && typeof item.active === 'boolean'
+  const post = item => fields(item, ['id', 'name', 'active']) && named(item)
+  const role = item => fields(item, ['id', 'name', 'active', 'posts']) && named(item) && list(item.posts, 32, post)
+
+  if (!fields(data, ['team', 'roles', 'profiles', 'schedule']) || data.team !== team
+      || !list(data.roles, 32, role) || !unique(data.roles.map(r => r.id)) || !uniqueNames(data.roles)) return false
+  // A post identifier must resolve unambiguously across all roles of this team.
+  const posts = data.roles.flatMap(r => r.posts)
+  const postIds = new Set(posts.map(p => p.id))
+  if (postIds.size !== posts.length || !uniqueNames(posts)) return false
+
+  const profile = p => fields(p, ['name', 'active', 'posts', 'week', 'solo', 'limit', 'start', 'end', 'skipFirst', 'skipLast'])
+    && label(p.name, 160) && ['active', 'solo', 'skipFirst', 'skipLast'].every(k => typeof p[k] === 'boolean')
+    && list(p.posts, postIds.size, value => postIds.has(value)) && unique(p.posts)
+    && list(p.week, 7, shifts => list(shifts, 3, n => integer(n, 0, 2)) && unique(shifts)) && p.week.length === 7
+    && integer(p.limit, 0, 62) && period(p)
+  if (!list(data.profiles, 512, profile) || !uniqueNames(data.profiles)) return false
+
+  // null inherits the team calendar. [] deliberately turns off all fixed dates.
+  if (data.schedule === null) return true
+  const demand = item => fields(item, ['postId', 'count']) && postIds.has(item.postId) && integer(item.count, 1, 12)
+  const rule = r => fields(r, ['id', 'service', 'weekday', 'ordinal', 'time', 'active', 'start', 'end', 'interval', 'excluded', 'posts'])
+    && id(r.id) && label(r.service, 80) && integer(r.weekday, 0, 6) && integer(r.ordinal, -1, 5)
+    && typeof r.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)
+    && typeof r.active === 'boolean' && period(r) && integer(r.interval, 1, 12)
+    && (r.interval === 1 || (r.ordinal === 0 && r.start !== ''))
+    && list(r.excluded, 100, date) && unique(r.excluded)
+    && list(r.posts, 32, demand) && unique(r.posts.map(p => p.postId))
+    && r.posts.reduce((total, p) => total + p.count, 0) <= 32
+  return list(data.schedule, 100, rule) && unique(data.schedule.map(r => r.id))
+}
+
 function time(value) {
   return value === '' || (text(value, 64) && value.split('/').every(part => /^([01]\d|2[0-3]):[0-5]\d$/.test(part.trim())))
 }
@@ -100,11 +140,13 @@ function rotations(data) {
     && list(p.pairs, 128, pair => list(pair, 2, name) && pair.length === 2) && index(p.lastPair, p.pairs.length)
 }
 
-function validJson(bytes, team, month) {
+function validJson(bytes, team, month, kind) {
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     if (team === 'rotations') return rotations(data)
-    if (team) return month ? roster(data, team, month) : serviceSettings(data, team)
+    if (kind === 'setup') return teamSetup(data, team)
+    if (kind === 'services') return serviceSettings(data, team)
+    if (team) return roster(data, team, month)
     return fields(data, teams) && teams.every(key => roster(data[key], key, '2027-01'))
   } catch {
     return false
@@ -170,13 +212,14 @@ async function get(bucket, key, type) {
   })
 }
 
-async function put(request, bucket, key, type, onlyIf, team, month) {
+async function put(request, bucket, key, type, onlyIf, team, month, kind) {
   const mime = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
   if (mime !== type) return reply(415, 'Tipo de arquivo incorreto.')
   const bytes = await boundedBody(request, type === png ? 5 * MiB : team ? MiB : 3 * MiB)
   if (!bytes) return reply(413, 'Arquivo acima do tamanho permitido.')
-  if (!(type === png ? pngHeader(bytes) : validJson(bytes, team, month))) {
-    if (team && team !== 'rotations' && !month) return reply(400, 'Confira a equipe, os tipos de serviço e os integrantes.')
+  if (!(type === png ? pngHeader(bytes) : validJson(bytes, team, month, kind))) {
+    if (kind === 'setup') return reply(400, 'Confira os cargos, postos, disponibilidades e dias fixos da equipe.')
+    if (kind === 'services') return reply(400, 'Confira a equipe, os tipos de serviço e os integrantes.')
     return reply(400, 'Confira o formato do arquivo, a equipe e as datas.')
   }
   return store(bucket, key, bytes, type, onlyIf)
@@ -257,10 +300,12 @@ async function route(request, bucket) {
       { etagDoesNotMatch: '*' })
   }
   const draft = /^\/api\/draft\/(som|porta|porteiros|organistas)\/((?!0000)\d{4}-(?:0[1-9]|1[0-2]))$/.exec(path)
-  const settings = /^\/api\/services\/(som|porta|porteiros|organistas)$/.exec(path)
+  const settings = /^\/api\/(services|setup)\/(som|porta|porteiros|organistas)$/.exec(path)
   if (!draft && !settings) return reply(404, 'Endereço não encontrado.')
-  const [, team, month] = draft ?? settings
-  const key = draft ? 'drafts/' + team + '/' + month + '.json' : 'services/' + team + '.json'
+  const kind = settings?.[1]
+  const team = draft ? draft[1] : settings[2]
+  const month = draft?.[2]
+  const key = draft ? 'drafts/' + team + '/' + month + '.json' : kind + '/' + team + '.json'
   if (request.method === 'GET') return get(bucket, key, json)
   if (request.method !== 'PUT') return method('GET, PUT')
   if (headers.get('Origin') !== url.origin || headers.get('X-CCB-Editor') !== '1'
@@ -273,7 +318,7 @@ async function route(request, bucket) {
   if ((match !== null && !version) || (none !== null && (none !== '*' || match !== null))) {
     return reply(400, draft ? 'Versão de rascunho inválida.' : 'Versão de cadastro inválida.')
   }
-  return put(request, bucket, key, json, version ? { etagMatches: version[1] } : { etagDoesNotMatch: '*' }, team, month)
+  return put(request, bucket, key, json, version ? { etagMatches: version[1] } : { etagDoesNotMatch: '*' }, team, month, kind)
 }
 
 export async function handleApi(request, env) {

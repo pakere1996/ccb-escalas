@@ -2,6 +2,7 @@ import type { Restriction, Roster, ServiceRow, Slot } from '../types/draft.ts'
 import { isBlocked, serviceOrder } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
 import { allowsService, type ServiceAccess } from './serviceAccess.ts'
+import { eligiblePost, type TeamSetup } from './teamSetup.ts'
 
 export interface PortaRule {
   name: string
@@ -22,9 +23,11 @@ const flag = (row: ServiceRow) => 1 << (Number(row.date.slice(-2)) - 1)
 const door = (post: string) => post === 'Principal' ? 1 : post === 'Lateral' ? -1 : 0
 const limit = (p: PortaRule) => Number.isInteger(p.limit) ? Math.min(4, Math.max(0, p.limit)) : 0
 
-function permitted(p: PortaRule, row: ServiceRow, post: string, blocks: Restriction[], access?: ServiceAccess) {
+function permitted(p: PortaRule, row: ServiceRow, post: string, blocks: Restriction[], access?: ServiceAccess, setup?:TeamSetup) {
+  if (!eligiblePost(setup,p.name,row,post)) return false
   if (!allowsService(access, p.name, row.service) || isBlocked(row, { post, name: p.name }, blocks)) return false
   const key = serviceKey(row.service)
+  if (setup && !['Principal','Lateral',support,RJM].includes(post)) return p.solo && (key!==RJM || p.rjm)
   // A coluna de domingo trata do culto da noite. A permissão para R.J.M. é própria.
   if (key === RJM) return post === RJM && p.rjm === true
   // In a dated service with explicit door posts, the owner can authorize
@@ -66,7 +69,7 @@ function prior(previous: Roster | undefined, p: PortaRule) {
 }
 
 /** Pesquisa limitada para manter o editor responsivo. Não grava nem modifica o histórico. */
-export function fillPorta(roster: Roster, previous: Roster | undefined, rules: PortaRule[], access?: ServiceAccess): string[] {
+export function fillPorta(roster: Roster, previous: Roster | undefined, rules: PortaRule[], access?: ServiceAccess, setup?:TeamSetup): string[] {
   if (roster.team !== 'porta') return ['Confira a equipe das Irmãs da Porta.']
   const warn = new Set<string>()
   const members = rules.filter(p => roster.people.includes(p.name) && rules.filter(r => r.name === p.name).length === 1)
@@ -89,9 +92,9 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
         if (counts[i].total > limit(members[i])) warn.add(slot.name + ' ultrapassa o limite mensal.')
         if (!allowsService(access, slot.name, row.service)) {
           warn.add(day(row) + ' · ' + slot.name + ' sem habilitação para ' + row.service + '.')
-        } else if (!permitted(members[i], row, slot.post, roster.blocks, access)) warn.add(day(row) + ' · Confira ' + slot.post + ' de ' + slot.name + '.')
+        } else if (!permitted(members[i], row, slot.post, roster.blocks, access,setup)) warn.add(day(row) + ' · Confira ' + slot.post + ' de ' + slot.name + '.')
       } else if (slot.post !== support) {
-        jobs.push({ row, slot, choices: members.map((_,i) => i).filter(i => permitted(members[i], row, slot.post, roster.blocks, access)) })
+        jobs.push({ row, slot, choices: members.map((_,i) => i).filter(i => permitted(members[i], row, slot.post, roster.blocks, access,setup)) })
       }
     }
   }
@@ -148,10 +151,10 @@ export function fillPorta(roster: Roster, previous: Roster | undefined, rules: P
   const eligible = members.filter(p => limit(p) > 0).length
   const target = Math.ceil(best.counts.reduce((sum,c) => sum+c.total, 0) / Math.max(1,eligible))
   const lateral = rows.filter(r => r.slots.some(s => s.post === 'Lateral' && s.name &&
-    members.some(p => p.name === s.name && permitted(p,r,s.post,roster.blocks,access))))
+    members.some(p => p.name === s.name && permitted(p,r,s.post,roster.blocks,access,setup))))
   for (const [i,p] of members.entries()) {
     if (p.solo !== false || !p.lateral) continue
-    const options = lateral.filter(r => !r.slots.some(s => s.post === support && s.name) && permitted(p,r,support,roster.blocks,access))
+    const options = lateral.filter(r => !r.slots.some(s => s.post === support && s.name) && permitted(p,r,support,roster.blocks,access,setup))
     options.sort((a,b) => Number(b.slots.some(s => s.post === support)) - Number(a.slots.some(s => s.post === support)))
     for (const row of options) {
       const c = best.counts[i]

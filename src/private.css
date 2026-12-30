@@ -32,6 +32,17 @@
 .jp-quick {display:flex;flex-wrap:wrap;gap:10px}
 .jp-quick button {flex:1 0 auto;max-width:100%;min-height:65px;border:1px solid #CDD4DC;font-size:.9rem;padding:10px 7px;flex-wrap:wrap}
 .jp-days {display:grid;gap:12px}
+.jp-config-nav {display:flex;justify-content:flex-end;align-items:center}
+.jp-config-nav:has(.text-button) {justify-content:flex-start}
+.jp-config-nav .secondary {color:#033D60;background:white;min-height:44px;width:100%;border-color:#CDD4DC}
+.jp-config-link {display:grid;grid-template-columns:42px minmax(0,1fr) 18px;gap:14px;align-items:center;text-align:left;
+  padding:15px 0;border-top:1px solid #dae3e9;color:#033D60;line-height:1.4}
+.jp-config-link>svg:first-child {width:42px;height:42px;background:#edf4f7;border-radius:12px;padding:10px}
+.jp-config-link>svg:last-child {width:18px}
+.jp-config-link small {display:block;margin-top:3px;color:#49656C;font-size:.9rem}
+.jp-config-link:hover strong {text-decoration:underline}
+@media(max-width:370px) {.jp-config-link {gap:9px;grid-template-columns:34px minmax(0,1fr) 18px}
+ .jp-config-link>svg:first-child {width:34px;height:34px;padding:7px}}
 .jp-day,.jp-reserve {padding:17px;background:white;border-radius:16px;border:1px solid #cdd4dc;display:grid;text-align:left;gap:14px;align-items:start;color:#033D60}
 .jp-day {grid-template-columns:auto minmax(0,1fr) 18px}
 .jp-day time {display:grid;min-width:48px;justify-items:center;background:var(--navy-pale);font-size:.85rem;padding:6px;border-radius:10px}

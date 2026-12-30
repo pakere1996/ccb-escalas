@@ -360,3 +360,132 @@ test('o cadastro recusa aliases, combinações, duplicações e habilitações f
   assert.equal((await call(bucket, url, 'PUT', update, max)).status, 200)
   assert.deepEqual(await (await call(bucket, url)).json(), max)
 })
+
+function setup(team = 'som') {
+  return {
+    team,
+    roles: [
+      {id:'base-one', name:'Função 1', active:true, posts:[
+        {id:'posto_a', name:'Área 1', active:true}, {id:'posto_b', name:'Área 2', active:false},
+      ]},
+      {id:'role-2', name:'Função 2', active:false, posts:[{id:'posto_c', name:'Área 3', active:true}]},
+    ],
+    profiles: [{
+      name:'Pessoa Á', active:true, posts:['posto_a','posto_b'], week:[[0,1,2],[],[2],[],[0,1],[],[1]],
+      solo:false, limit:0, start:'', end:'2028-02-29', skipFirst:false, skipLast:true,
+    }],
+    schedule: [
+      {id:'semanal', service:'Culto', weekday:0, ordinal:0, time:'19:30', active:true, start:'2027-03-07',
+        end:'', interval:2, excluded:['2027-03-21'], posts:[{postId:'posto_a',count:2}]},
+      {id:'ultimo', service:'Ensaio local', weekday:6, ordinal:-1, time:'00:00', active:false, start:'',
+        end:'', interval:1, excluded:[], posts:[]},
+    ],
+  }
+}
+
+test('cargos, postos e perfis são independentes por equipe e diferenciam calendário padrão de vazio', async () => {
+  const bucket = mock()
+  await call(bucket, path, 'PUT', create, roster())
+  await call(bucket, '/api/services/som', 'PUT', create, settings('som'))
+  for (const team of [...teams, 'organistas']) {
+    const url = '/api/setup/' + team
+    const missing = await call(bucket, url)
+    assert.equal(missing.status, 404)
+    assert.equal((await missing.json()).error, 'Arquivo não encontrado.')
+    const data = setup(team)
+    const first = await call(bucket, url, 'PUT', create, data)
+    assert.equal(first.status, 200)
+    const read = await call(bucket, url, 'GET', owner)
+    const version = read.headers.get('X-CCB-Version')
+    assert.ok(version)
+    assert.equal(version, first.headers.get('ETag'))
+    assert.deepEqual(await read.json(), data)
+    assert.equal((await call(bucket, url, 'PUT', create, data)).status, 412)
+    const headers = {...editor,'If-Match':version}
+    const saved = await call(bucket, url, 'PUT', headers, {...data,schedule:null})
+    assert.equal(saved.status, 200)
+    assert.equal((await call(bucket, url, 'PUT', headers, data)).status, 412)
+    assert.equal((await (await call(bucket, url)).json()).schedule, null)
+    const next = {...editor,'If-Match':saved.headers.get('X-CCB-Version')}
+    assert.equal((await call(bucket, url, 'PUT', next, {...data,schedule:[]})).status, 200)
+    assert.deepEqual((await (await call(bucket, url)).json()).schedule, [])
+  }
+  assert.deepEqual(await (await call(bucket, path)).json(), roster())
+  assert.deepEqual(await (await call(bucket, '/api/services/som')).json(), settings('som'))
+})
+
+test('a configuração da equipe exige origem, identidade, versão, tipo e escopo válidos', async () => {
+  const url = '/api/setup/som'
+  const bucket = mock()
+  const data = setup()
+  for (const other of ['/api/setup', url + '/2027-01', '/api/setup/x', url + '.json']) {
+    assert.equal((await call(bucket, other, 'PUT', create, data)).status, 404)
+  }
+  for (const method of ['POST','PATCH','DELETE']) {
+    assert.equal((await call(bucket, url, method, create, data)).status, 405)
+  }
+  for (const headers of [initial, {...create, Origin:'null'}, {...create,'Sec-Fetch-Site':'cross-site'},
+    {...create,'oai-authenticated-user-id':''}, {...create,'X-CCB-Editor':'0'}]) {
+    assert.equal((await call(bucket, url, 'PUT', headers, data)).status, 403)
+  }
+  assert.equal((await call(bucket, url, 'PUT', editor, data)).status, 428)
+  assert.equal((await call(bucket, url, 'PUT', {...editor,'If-Match':'*'}, data)).status, 400)
+  assert.equal((await call(bucket, url, 'PUT', {...create,'Content-Type':'text/plain'}, data)).status, 415)
+  assert.equal((await call(bucket, url, 'PUT', create, ' '.repeat(1024*1024+1))).status, 413)
+  assert.equal(bucket.files.size, 0)
+})
+
+test('recusa campos desconhecidos, nomes ambíguos, referências ausentes e turnos inválidos sem substituir a versão anterior', async () => {
+  const bucket = mock()
+  const url = '/api/setup/som'
+  const data = setup()
+  const saved = await call(bucket, url, 'PUT', create, data)
+  const headers = {...editor,'If-Match':saved.headers.get('X-CCB-Version')}
+  const [role, other] = data.roles
+  const [post] = role.posts
+  const [profile] = data.profiles
+  const changeRole = change => ({...data,roles:[{...role,...change},other]})
+  const changePost = change => changeRole({posts:[{...post,...change},role.posts[1]]})
+  const changeProfile = change => ({...data,profiles:[{...profile,...change}]})
+  const badPost = [{id:'posto_c'}, {id:''}, {id:'a b'}, {name:'area 3'}, {name:'Á'.repeat(65)}, {active:'yes'}, {extra:1}]
+  const invalid = [
+    '{', null, setup('porta'), settings('som'), {...data,author:'Outro'}, {...data,roles:null},
+    ...[{id:other.id},{id:'x'.repeat(81)},{id:'a/b'},{name:'FUNCAO   2'},{name:'X\nY'},{active:1},{extra:1}].map(changeRole),
+    ...badPost.map(changePost),
+    {...data,profiles:[profile,{...profile,name:'pessoa a'}]},
+    ...[{name:' '},{name:'x'.repeat(161)},{name:'A\u200bB'},{note:'texto'}, {active:0}, {solo:'false'}, {skipFirst:1}, {skipLast:null},
+      {posts:['posto_a','posto_a']},{posts:['inexistente']},{week:profile.week.slice(1)}, {week:[...profile.week,[]]},
+      ...[[1,1],[0,3],[-1],[1.5],['2'],null].map(row=>({week:[row,...profile.week.slice(1)]})),
+      {limit:63},{limit:-1},{limit:1.5},{start:'2027-02-29'},{end:'0000-01-01'},{end:'2027-12-01',start:'2028-01-01'},
+    ].map(changeProfile),
+  ]
+  for (const item of invalid) assert.equal((await call(bucket, url, 'PUT', headers, item)).status, 400)
+  const read = await call(bucket, url)
+  assert.equal(read.headers.get('ETag'),saved.headers.get('ETag'))
+  assert.deepEqual(await read.json(), data)
+})
+
+test('os dias fixos validam ordinais, horários, intervalos, exceções e totais de postos', async () => {
+  const bucket = mock()
+  const url = '/api/setup/som'
+  const data = setup()
+  const [rule, last] = data.schedule
+  const full = ['posto_a','posto_b','posto_c'].map((postId,i)=>({postId,count:i===2 ? 8 : 12}))
+  const dates = Array.from({length:100},(_,i)=>new Date(Date.UTC(2027,0,i+1)).toISOString().slice(0,10))
+  for (const change of [
+    {id:last.id},{id:'invalid!'},{active:1},{service:'\t'},{service:'x'.repeat(81)},{service:'A\u2028B'},{extra:1},
+    {weekday:-1},{weekday:7},{weekday:0.5},{ordinal:-2},{ordinal:6},{ordinal:1},{interval:0},{interval:13},{interval:'2'},
+    {time:''},{time:'7:00'},{time:'24:00'},{time:'12:60'},{time:'10:00 / 17:00'}, {start:''},
+    {start:'2027-04-31'},{end:'2027-03-06'},{excluded:['2027-02-29']},{excluded:['']},{excluded:[dates[0],dates[0]]},
+    {excluded:[...dates,'2027-12-31']},{posts:[{postId:'x',count:1}]},{posts:[...rule.posts,...rule.posts]},
+    {posts:[{...full[0],other:0}]}, {posts:[full[0],full[1],{...full[2],count:9}]},
+    ...[0,13,0.5,'2'].map(count=>({posts:[{postId:'posto_a',count}]})),
+  ]) {
+    const value = {...data,schedule:[{...rule,...change},last]}
+    assert.equal((await call(bucket,url,'PUT',create,value)).status,400,JSON.stringify(change))
+  }
+  const accepted = {...data,schedule:[{...rule,interval:12,excluded:dates,posts:full},
+    {...last,weekday:6,ordinal:5,time:'23:59',service:'S'.repeat(80)}]}
+  assert.equal((await call(bucket,url,'PUT',create,accepted)).status,200)
+  assert.deepEqual(await (await call(bucket,url)).json(),accepted)
+})

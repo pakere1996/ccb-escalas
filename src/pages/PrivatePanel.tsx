@@ -2,9 +2,12 @@ import { pendingSound, soundRjmMembers, soundRjmWarning } from '@/lib/autoSom'
 import { serviceLabel, RJM } from '@/lib/services'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import MemberServices from '@/components/MemberServices'
+import FixedSchedule from '@/components/FixedSchedule'
+import TeamSetupEditor from '@/components/TeamSetupEditor'
+import { canReserve, editorSetup, readSetup, rosterWithProfiles, rulesWithProfiles, setupWarnings, writeSetup, type SavedSetup, type TeamSetup } from '@/lib/teamSetup'
 import { readServices, writeServices, type ServiceSettings } from '@/lib/panelServices'
 import { effectiveServices, reserveEligible, reserveWarning, selectedRules, serviceWarning, type ServiceAccess } from '@/lib/serviceAccess'
-import { CalendarPlus2, CalendarX2, CalendarDays, ImageDown, LockKeyhole, Pencil, Plus, Users } from 'lucide-react'
+import { CalendarPlus2, CalendarX2, CalendarDays, ImageDown, LockKeyhole, Pencil, Plus, Users, Settings2, ChevronRight, ChevronLeft, CalendarClock, ListChecks, UserRoundCog, Network } from 'lucide-react'
 import { Modal, Period } from '@/components/Shared'
 import ServiceEditor from '@/components/ServiceEditor'
 import PrivateRestriction from '@/components/PrivateRestriction'
@@ -23,6 +26,13 @@ const january='2027-01'
 const organBase:Roster={team:'organistas',month:january,people:[],rows:[],reserve:'',organServices:[],blocks:[]}
 const sections=['Escala','Indisponibilidades','Equipe'] as const
 type Section=typeof sections[number]
+const settingsMenu=[
+  {id:'roles',title:'Cargos e postos',detail:'Funções da equipe e postos de cada cargo',icon:Network},
+  {id:'people',title:'Integrantes e disponibilidade',detail:'Postos, dias, turnos, limites e acompanhamento',icon:UserRoundCog},
+  {id:'services',title:'Tipos de serviço',detail:'Catálogo e habilitações por pessoa ou por serviço',icon:ListChecks},
+  {id:'calendar',title:'Dias fixos e recorrências',detail:'Horários, exceções e vagas por posto',icon:CalendarClock},
+] as const
+type SettingsView='menu'|typeof settingsMenu[number]['id']
 type Edit = {kind:'row';item:ServiceRow}|{kind:'block';item:Restriction}|{kind:'image';original:boolean}|{kind:'days';name:string;days:number[]}|{kind:'calendar'}|{kind:'reserve'}
 type Loaded={roster:Roster;etag:string|null}
 const revision=(response:Response)=>response.headers.get('X-CCB-Version')??response.headers.get('etag')
@@ -47,11 +57,16 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
   const team=original.team
   const [loaded,setLoaded]=useState<Loaded>()
   const [settings,setSettings]=useState<ServiceSettings>()
+  const [setupDoc,setSetupDoc]=useState<SavedSetup>()
+  const [config,configure]=useState<SettingsView>()
   const organ=team==='organistas'
   const canGenerate=organ || month>january
-  const access=useMemo(()=>canGenerate && settings && loaded
-    ? effectiveServices(settings.value,loaded.roster.people,baseRules) : undefined,[canGenerate,settings,loaded,baseRules])
-  const rules=useMemo(()=>baseRules && access ? selectedRules(baseRules,access) : baseRules,[baseRules,access])
+  const setup=setupDoc?.value
+  const current=useMemo(()=>setup&&loaded ? rosterWithProfiles(loaded.roster,setup):undefined,[setup,loaded])
+  const profileRules=useMemo(()=>baseRules&&setup ? rulesWithProfiles(baseRules,setup) : baseRules,[baseRules,setup])
+  const access=useMemo(()=>canGenerate && settings && current
+    ? effectiveServices(settings.value,current.people,profileRules) : undefined,[canGenerate,settings,current,profileRules])
+  const rules=useMemo(()=>profileRules && access ? selectedRules(profileRules,access) : baseRules,[profileRules,baseRules,access])
   const [previous,setPrevious]=useState<Roster>()
   const [organServices,setOrganServices]=useState<string[]>([])
   const [failure,fail]=useState('')
@@ -68,8 +83,10 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
       readRoster(team,month,original,controller.signal),
       month>january ? readRoster(team,prior,original,controller.signal) : undefined,
       readServices(team,controller.signal),
-    ]).then(([r,prev,profile])=>{
+      readSetup(team,controller.signal),
+    ]).then(([r,prev,profile,document])=>{
       if(controller.signal.aborted)return
+      setSetupDoc(document)
       setSettings(profile)
       if(prev) setPrevious(prev.roster)
       if(team==='organistas' && !r.etag && prev?.etag){
@@ -80,22 +97,26 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
     }).catch(()=>{if(!controller.signal.aborted)fail('Não foi possível consultar o rascunho e as habilitações da equipe.')})
     return ()=>controller.abort()
   },[month,team,original])
-  if(!loaded||!settings)return failure?<Retry text={failure}/>:<p role="status">Abrindo a escala…</p>
-  const {roster,etag}=loaded
+  if(!loaded||!settings||!setup||!current)return failure?<Retry text={failure}/>:<p role="status">Abrindo a escala…</p>
+  const {etag}=loaded
+  const roster=canGenerate?current:loaded.roster
+  const effectiveSetup=canGenerate?setup:undefined
   const {people,rows,blocks}=roster
   const isBase=month===january && !organ
-  const needsSetup=organ && (!people.length || !roster.organServices?.length)
+  const needsSetup=organ && (!people.length || !(setup.schedule?setup.schedule.some(r=>r.active):roster.organServices?.length))
   const firstDate=today().startsWith(month)?today():month+'-01'
-  const pending=team==='som'&&canGenerate&&rules ? pendingSound(roster,rules.som) : []
-  const provisional=team==='som'&&canGenerate&&rules ? people.filter(n=>!rules.som.some(r=>r.name===n&&(r.weekdays.length||r.rjm))) : []
+  const pending=team==='som'&&canGenerate&&rules ? pendingSound(roster,rules.som).filter(n=>!setup.profiles.some(p=>p.name===n)) : []
+  const provisional=team==='som'&&canGenerate&&rules ? people.filter(n=>!setup.profiles.some(p=>p.name===n)&&!rules.som.some(r=>r.name===n&&(r.weekdays.length||r.rjm))) : []
   const soundRjm=team==='som'&&canGenerate ? soundRjmMembers(people,rules?.som,access) : undefined
-  const reserveChoices=people.filter(n=>!access||reserveEligible(access,n))
-  const reserveIssue=reserveWarning(roster.reserve,access)
+  const reserveChoices=people.filter(n=>!access||(reserveEligible(access,n)&&canReserve(effectiveSetup,n,month)))
+  const reserveIssue=reserveWarning(roster.reserve,access) || (access && roster.reserve && !organ && team!=='porta' &&
+    roster.reserve.split(/\s+e\s+/i).some(n=>!reserveChoices.includes(n))?'Confira os postos e a disponibilidade da reserva.':'')
   const proposedReserve=reserve.join(' e ').trim()
   const incompleteReserve=reserve.some(Boolean) && (reserve.some(n=>!reserveChoices.includes(n)) || new Set(reserve).size!==reserve.length)
   const editDays=(n:string)=>open({kind:'days',name:n,days:roster.soundDays?.find(s=>s.name===n)?.weekdays??[]})
   const warnings=rows.map(row=>{
     const issues=draftWarnings(roster,row)
+    issues.push(...setupWarnings(effectiveSetup,roster,row))
     const warning=(rules&&soundRjmWarning(row,soundRjm)) || serviceWarning(row,access)
     if(warning)issues.push(warning)
     if(access&&team==='porta'&&row.service===rehearsal&&roster.generated&&rules&&!rehearsalOwner(row,rules.porta,blocks,access)) {
@@ -107,6 +128,13 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
   const serviceCount=rows.length
   const slots=rows.flatMap(r=>r.slots).filter(s=>s.name).length
   const close=()=>{if(!lock.current)open(undefined)}
+  async function saveSetup(next:TeamSetup){
+    if(lock.current || !setupDoc)throw Error('Aguarde a gravação atual.')
+    lock.current=true
+    setBusy(true);notice('');fail('')
+    try {setSetupDoc(await writeSetup(setupDoc,next))}
+    finally {lock.current=false;setBusy(false)}
+  }
   async function saveServices(next:ServiceAccess){
     if(lock.current || !settings)throw Error('Aguarde a gravação atual.')
     lock.current=true
@@ -140,6 +168,29 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
   const block=()=>open({kind:'block',item:{id:crypto.randomUUID(),start:firstDate,end:firstDate,name:'',service:'',shift:'all'}})
   const exportImage=(source:boolean)=>open({kind:'image',original:source})
   return <>
+    <div className="jp-config-nav">
+      {config?<button className="text-button" disabled={busy} onClick={()=>configure(config==='menu'?undefined:'menu')}>
+        <ChevronLeft aria-hidden/>{config==='menu'?'Voltar à escala':'Configurações'}
+      </button>:<button className="secondary" disabled={busy} onClick={()=>configure('menu')}>
+        <Settings2 aria-hidden/>Configurar equipe
+      </button>}
+    </div>
+    {config?<section className="panel stack">
+      <p className="eyebrow">{teamNames[team]}</p>
+      {config==='menu'&&<>
+        <h2>Configurar equipe</h2>
+        <p className="muted">As regras valem para os próximos rodízios desta equipe. As escalas salvas serão mantidas.</p>
+        {settingsMenu.map(({id,title,detail,icon:Icon})=><button key={id} type="button" className="jp-config-link"
+          onClick={()=>configure(id)} disabled={busy}>
+          <Icon aria-hidden/><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight aria-hidden/>
+        </button>)}
+      </>}
+      {config!=='menu'&&(!profileRules&&!organ?<p role="status">Aguardando as regras da equipe…</p>:
+        config==='calendar'?<FixedSchedule roster={current} setup={setup} access={settings.value} save={saveSetup} busy={busy}/>:
+        config==='services'?<MemberServices roster={current} rules={profileRules} access={settings.value} busy={busy}
+          save={saveServices} editDays={editDays} setup={setup}/>:
+        <TeamSetupEditor key={config} roster={current} setup={setup} rules={profileRules} save={saveSetup} busy={busy} view={config}/>)}
+    </section>:<>
     <section className="jp-overview" aria-label="Resumo do mês">
       <div className="split">
         <h1>{teamNames[team]}</h1>
@@ -230,7 +281,7 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
     </section>}
     {section==='Equipe'&&<section className="panel stack">
       <h2 className="line"><Users aria-hidden/>Integrantes do mês</h2>
-      {organ ? <>
+      {organ && setup.schedule!==null?<button className="secondary" disabled={busy} onClick={()=>configure('calendar')}>Editar calendário personalizado</button>:organ ? <>
         <p>Cadastre na ordem do rodízio. Para cada serviço selecionado, o aplicativo sugere uma organista de cada vez. A ordem continua a partir do mês anterior.</p>
         <p className="muted">O cadastro antigo não foi localizado. Os nomes e os serviços daqui seguem para o próximo mês ao abri-lo pela primeira vez.</p>
         <fieldset className="stack"><legend className="font-semibold">Serviços do calendário mensal</legend>
@@ -240,19 +291,21 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
           </label>)}
         </fieldset>
         <button type="button" className="secondary" disabled={busy||!organServices.length} onClick={()=>save({...roster,organServices},'Calendário das organistas salvo.')}>Salvar calendário</button>
-      </> : <p className="muted">As listas iniciais vêm das escalas de janeiro. Um nome adicionado aqui vale para o mês e a equipe em aberto.</p>}
-      {organ||baseRules?<MemberServices roster={roster} rules={baseRules} access={settings.value} busy={busy}
+      </> : <p className="muted">Para manter alguém nos próximos meses, use o cadastro de integrantes.</p>}
+      <button type="button" className="secondary" disabled={busy} onClick={()=>configure('people')}><UserRoundCog aria-hidden/>Integrantes e disponibilidade</button>
+      {organ||profileRules?<MemberServices roster={roster} rules={profileRules} access={settings.value} setup={setup} busy={busy}
         editDays={editDays} save={saveServices} moveUp={i=>{
           const list=people.slice()
           list.splice(i-1,0,...list.splice(i,1))
           save({...roster,people:list},'Ordem do rodízio salva.')
         }}/>:<p role="status">Aguardando as regras para editar as habilitações…</p>}
       <form className="stack" onSubmit={e=>{e.preventDefault();save({...roster,...(organ?{organServices}:{}),people:[...people,name.trim()]},'Integrante adicionado ao mês.') }}>
-        <label className="field">Novo integrante<input value={name} onChange={e=>person(e.target.value)} maxLength={70}/></label>
+        <label className="field">{organ?'Adicionar na ordem do rodízio':'Incluir somente neste mês'}<input value={name} onChange={e=>person(e.target.value)} maxLength={70}/></label>
         <button className="secondary" disabled={busy||!name.trim()||people.some(n=>n.trim().toUpperCase()===name.trim().toUpperCase())}>Adicionar integrante</button>
       </form>
       {organ&&!needsSetup&&<button className="action" disabled={busy} onClick={()=>open({kind:'calendar'})}>Gerar escala automática</button>}
     </section>}
+    </>}
     {edit?.kind==='days'&&<Modal title="Confirmar dias de culto" onClose={close}>
       <strong>{edit.name} · {label(month+'-01')}</strong>
       <p>Marque os dias em que ela confirmou que pode atender aos cultos das 19h30 neste mês.</p>
@@ -273,12 +326,12 @@ function Board({original,month,busy,setBusy,rules:baseRules}:{rules?:RotationRul
         onClick={()=>save({...roster,soundDays:roster.soundDays?.filter(s=>s.name!==edit.name)},'Disponibilidade voltou a ficar pendente.')}>Voltar para “A confirmar”</button>}
       {failure&&<p role="alert">{failure}</p>}
     </Modal>}
-    {edit?.kind==='row'&&<ServiceEditor key={edit.item.id} roster={roster} initial={edit.item} soundRjm={soundRjm} access={access} busy={busy} close={close}
+    {edit?.kind==='row'&&<ServiceEditor key={edit.item.id} roster={roster} initial={edit.item} soundRjm={soundRjm} access={access} setup={editorSetup(effectiveSetup,roster,rules)} busy={busy} close={close}
       save={async row=>{await persist({...roster,rows:replace(rows,edit.item.id,row).sort(serviceOrder)},row?'Serviço salvo em '+fmt(row.date)+'.':'Serviço retirado do rascunho.');show('Escala')}}/>}
     {edit?.kind==='block'&&<PrivateRestriction roster={roster} custom={access?.custom} initial={edit.item} busy={busy} close={close}
       save={async b=>{await persist({...roster,blocks:replace(blocks,edit.item.id,b)},b?'Indisponibilidade registrada.':'Indisponibilidade cancelada.');show('Indisponibilidades')}}/>}
     {edit?.kind==='image'&&<PrivateExport soundRules={rules?.som} portaRules={rules?.porta} roster={edit.original?original:roster} original={edit.original} close={close}/>}
-    {edit?.kind==='calendar'&&<RotationPreview roster={roster} rules={rules} access={access} previous={previous} close={close} busy={busy} failure={failure}
+    {edit?.kind==='calendar'&&<RotationPreview roster={roster} rules={rules} setup={effectiveSetup} access={access} previous={previous} close={close} busy={busy} failure={failure}
       save={result=>{void persist(result,'Escala salva em rascunho. Confira os avisos antes de compartilhar.').then(()=>show('Escala')).catch(()=>undefined)}}/>}
     {edit?.kind==='reserve'&&<Modal title="Reserva do mês" onClose={close}>
       <p>{team==='som'?'Responsável pelos cultos extras':'Dupla para R.J.M. e cultos extras'}</p>

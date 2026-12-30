@@ -3,11 +3,13 @@ import { ArrowUp, Check, Pencil, Plus } from 'lucide-react'
 import { Modal } from '@/components/Shared'
 import { shortDays } from '@/lib/logic'
 import type { RotationRules } from '@/lib/autoRoster'
+import type { TeamSetup } from '@/lib/teamSetup'
 import { addServiceType, newQualifications, serviceCatalog, serviceChoices, serviceTitle, setMemberServices, type ServiceAccess } from '@/lib/serviceAccess'
 import { panelNames, type Roster } from '@/types/draft'
 import './MemberServices.css'
 
 type Props = {
+  setup?: TeamSetup
   roster: Roster
   rules?: RotationRules
   access: ServiceAccess
@@ -24,7 +26,7 @@ const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's')
 const searchKey = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 const active = (member: Member) => member.choices.filter(c => c.selected).map(c => c.service)
 
-export default function MemberServices({ roster, rules, access, busy, save, editDays, moveUp }: Props) {
+export default function MemberServices({ roster, rules, setup, access, busy, save, editDays, moveUp }: Props) {
   const [view, setView] = useState<'person' | 'type'>('person')
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<Editor>()
@@ -81,8 +83,10 @@ export default function MemberServices({ roster, rules, access, busy, save, edit
       {list.map(member => {
         const { name, index } = member
         const sound = team === 'som' ? rules?.som.find(p => p.name === name) : undefined
-        const allDays = sound && !sound.skipEdges && new Set(sound.weekdays).size === 7
-        const pending = team === 'som' && roster.month > '2027-01' && rules && !sound?.weekdays.length && !sound?.rjm
+        const profile=setup?.profiles.find(m=>m.name===name)
+        const allDays = profile ? profile.active && !profile.skipFirst && !profile.skipLast && profile.week.every(d=>d.length===3)
+          : sound && !sound.skipEdges && new Set(sound.weekdays).size === 7
+        const pending = !profile && team === 'som' && roster.month > '2027-01' && rules && !sound?.weekdays.length && !sound?.rjm
         const days = roster.soundDays?.find(p => p.name === name)?.weekdays
         const allowed = active(member)
         const jobs = roster.rows.flatMap(r => r.slots).filter(s => s.name === name).length
@@ -90,6 +94,7 @@ export default function MemberServices({ roster, rules, access, busy, save, edit
           <button type="button" className="ms-row" disabled={busy} aria-haspopup="dialog" onClick={e => open(e.currentTarget, 'person', name)}>
             <span>
               <strong>{organ && (index + 1) + '. '}{name}</strong>
+              {profile&&!profile.active&&<span>Inativo no rodízio</span>}
               <span>{access.members.some(p=>p.name===name) ? 'Seleção personalizada' : 'Padrão da equipe'}</span>
               <span>{count(allowed.length,'serviço')} · {count(jobs,'posto')} no mês</span>
               {allDays && <span>Todos os dias · {allowed.includes('R.J.M.') ? 'Inclui R.J.M.' : 'Sem R.J.M.'}</span>}
@@ -193,6 +198,9 @@ function ServiceSheet({editor, people, rules, access, busy, save, close}: SheetP
     <button type="button" className="action" disabled={locked} onClick={submit}>Confirmar e salvar</button>
     <button type="button" className="secondary" disabled={locked} onClick={()=>setConfirm([])}>Rever seleção</button>
   </Modal>
+  const suggestions=['Santa Ceia','Batismo','Reunião de examinadoras','Reunião administrativa',
+    'Ensaio de cordas','Ensaio de madeiras','Ensaio de metais','Ensaio regional','Reunião de oração']
+    .filter(s=>!access.custom.some(item=>searchKey(item)===searchKey(s)))
   return <Modal title={title} onClose={() => { if (!locked && !sending.current) close() }}>
     <form onSubmit={submit} className="ms-sheet" aria-busy={saving}>
       <strong>{panelNames[access.team]}</strong>
@@ -200,6 +208,11 @@ function ServiceSheet({editor, people, rules, access, busy, save, close}: SheetP
         <input required maxLength={80} value={input} disabled={locked}
           onChange={e => {setInput(e.target.value); setFailure('')}}/>
       </label>}
+      {creating && suggestions.length>0 && <details>
+        <summary className="text-primary font-semibold">Escolher um nome sugerido</summary>
+        <div className="line mt-2">{suggestions.map(s=><button type="button" key={s}
+          className="secondary" disabled={locked} onClick={()=>{setInput(s);setFailure('')}}>{s}</button>)}</div>
+      </details>}
       <p className="muted">{creating ? 'Somente quem você marcar poderá atender a este serviço. Você também pode escolher depois.'
         : 'Marque os serviços ou integrantes habilitados. As regras de dias e postos continuam valendo.'}</p>
       {entries.length > 0 ? <fieldset className="ms-choices" disabled={locked}>

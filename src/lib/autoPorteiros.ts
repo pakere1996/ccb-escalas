@@ -2,6 +2,7 @@ import { addMonth, isDate } from './calendar.ts'
 import { isBlocked, serviceOrder } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
 import { allowsService, type ServiceAccess } from './serviceAccess.ts'
+import { activePosts, atLimit, canReserve, eligiblePost, type TeamSetup } from './teamSetup.ts'
 import type { Roster, ServiceRow, Slot } from '../types/draft.ts'
 
 type Weekday = 0 | 1 | 4
@@ -42,7 +43,7 @@ function elapsed(start: string, month: string, day: Weekday, previous?: Roster) 
   return occurrences(start, prior, day) + new Set(dates.map(row => row.date)).size
 }
 
-export function fillPorteiros(roster: Roster, previous: Roster | undefined, rules: PorteirosRules, access?: ServiceAccess): string[] {
+export function fillPorteiros(roster: Roster, previous: Roster | undefined, rules: PorteirosRules, access?: ServiceAccess,setup?:TeamSetup): string[] {
   if (roster.team !== 'porteiros' || !isDate(roster.month + '-01') || !isDate(rules?.month + '-01')
     || roster.month <= rules.month) return ['Confira o mês de referência do rodízio dos porteiros.']
   const notices = new Set<string>()
@@ -60,6 +61,10 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     return matches.length === 1 ? matches[0] : ''
   }
   function unavailable(row: ServiceRow, slot: Slot) {
+    if (!eligiblePost(setup,slot.name,row,slot.post) || atLimit(setup,slot.name,roster,row.id)) {
+      notices.add(dayMonth(row)+' · Confira o cadastro, o horário e o limite de '+slot.name+'.')
+      return true
+    }
     if (!allowsService(access, slot.name, row.service)) {
       notices.add(dayMonth(row) + ' · ' + slot.name + ' sem habilitação para ' + serviceKey(row.service) + '.')
       return true
@@ -75,15 +80,19 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     return overlap
   }
   const patioOnly = rules.cycles?.[0]?.fixed
+  const extraPosts = new Set(setup && activePosts(setup).filter(p=>!p.id.startsWith('base-')).map(p=>p.name))
+  const standardSlots = (row: ServiceRow) => row.slots.filter(s=>!extraPosts.has(s.post))
+  const customCoverage = new Set<ServiceRow>()
   // Keep manual choices first. Assign each expected position before trying
   // to close swaps with unused members of the same shift.
   function fill(row: ServiceRow, expected: string[], fixed = '') {
     const assigned = new Set(row.slots.map(s => key(s.name)).filter(Boolean))
-    const vacant = row.slots.filter(s => !s.name)
+    const slots = standardSlots(row)
+    const vacant = slots.filter(s => !s.name)
     const order = [...expected]
     if (fixed && !assigned.has(key(fixed))) {
       const patio = vacant.filter(slot => slot.post === 'Pátio').pop()
-      if (patio) order[row.slots.indexOf(patio)] = fixed
+      if (patio) order[slots.indexOf(patio)] = fixed
     }
     const assign = (slot: Slot, name: string) => {
       if (!name || assigned.has(key(name)) || unavailable(row, { ...slot, name })) return
@@ -91,17 +100,17 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
       assigned.add(key(name))
     }
     for (const slot of vacant) {
-      const candidate = order[row.slots.indexOf(slot)]
+      const candidate = order[slots.indexOf(slot)]
       if (candidate) assign(slot, candidate)
     }
     for (const slot of vacant) {
-      if (slot.name || order[row.slots.indexOf(slot)] === fixed) continue
+      if (slot.name || order[slots.indexOf(slot)] === fixed) continue
       for (const candidate of expected) {
         assign(slot, candidate)
         if (slot.name) break
       }
     }
-    if (row.slots.some(s => !s.name)) notices.add(dayMonth(row) + ' · Confira as vagas abertas em ' + serviceKey(row.service) + '.')
+    if (slots.some(s => !s.name)) notices.add(dayMonth(row) + ' · Confira as vagas abertas em ' + serviceKey(row.service) + '.')
   }
 
   for (const row of rows) {
@@ -143,8 +152,10 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
       lastDate = row.date
       const expected = [...order.slice(index), ...order.slice(0, index)]
       index = (index + 1) % order.length
-      if (row.slots.length !== order.length + Number(!!fixed) || row.slots[0].post !== 'Central' ||
-        row.slots[1].post !== 'Lateral/banheiro' || row.slots.slice(2).some(s => s.post !== 'Pátio')) {
+      const slots = standardSlots(row)
+      if (slots.length !== order.length + Number(!!fixed) || slots[0].post !== 'Central' ||
+        slots[1].post !== 'Lateral/banheiro' || slots.slice(2).some(s => s.post !== 'Pátio')) {
+        if(setup?.schedule?.some(r=>r.posts.length && row.id==='fixed-'+r.id+'-'+row.date))customCoverage.add(row)
         notices.add(dayMonth(row) + ' · Confira os postos do culto e a cobertura do pátio.')
         continue
       }
@@ -155,7 +166,25 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     }
   }
 
-  // The monthly pair is an independent rotation, never two extra Sunday slots.
+  // Reserve the two Pátio slots for the monthly pair and standard cycle slots
+  // for the rotation. Explicit coverage can be added to any service.
+  if(setup)for(const row of rows) {
+    const service=serviceKey(row.service)
+    const base=standardSlots(row)
+    const cycle=regular(row) && weekdays.some(d=>d===weekday(row.date)) && !customCoverage.has(row)
+    const pair=['Culto extra','Reunião de encarregados'].includes(service) &&
+      base.length===2 && base.every(s=>s.post==='Pátio')
+    const count=(n:string)=>rows.filter(r=>r.slots.some(s=>s.name===n)).length
+    for(const slot of row.slots.filter(s=>!s.name && (!(cycle||pair) || extraPosts.has(s.post)))) {
+      const candidates=setup.profiles.filter(p=>roster.people.includes(p.name) && allowsService(access,p.name,service)
+        && eligiblePost(setup,p.name,row,slot.post) && !atLimit(setup,p.name,roster)
+        && !isBlocked(row,{...slot,name:p.name},roster.blocks)
+        && !rows.some(r=>r.date===row.date && r.slots.some(s=>s.name===p.name))
+        && (!patioOnly || key(p.name)!==key(patioOnly) || slot.post==='Pátio'))
+      candidates.sort((a,b)=>count(a.name)-count(b.name))
+      if(candidates.length)slot.name=candidates[0].name
+    }
+  }
   const pairs = rules.pairs ?? []
   const raw = roster.reserve.trim() ? roster.reserve.trim().split(/\s+e\s+/i)
     : validIndex(rules.lastPair, pairs.length) ? pairs[(rules.lastPair + months) % pairs.length] : []
@@ -167,6 +196,7 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
   // A reserva cobre os dois tipos, mesmo quando ainda não há culto extra com data.
   let conflict = false
   for (const name of pair) {
+    if(!canReserve(setup,name,roster.month))conflict=true
     for (const service of [RJM, 'Culto extra']) {
       if (!allowsService(access, name, service)) {
         notices.add('Dupla mensal · ' + name + ' sem habilitação para ' + service + '.')
@@ -179,8 +209,9 @@ export function fillPorteiros(roster: Roster, previous: Roster | undefined, rule
     if (service === RJM && !row.slots.length) {
       for (const name of pair) if (unavailable(row, { post: 'Pátio', name })) conflict = true
     } else if (service === 'Reunião de encarregados' || service === 'Culto extra') {
-      if ((service === 'Culto extra' || rules.pairForMeeting) && row.slots.length === 2 &&
-        row.slots.every(s => s.post === 'Pátio')) fill(row, pair)
+      const base=standardSlots(row)
+      if ((service === 'Culto extra' || rules.pairForMeeting) && base.length === 2 &&
+        base.every(s => s.post === 'Pátio')) fill(row, pair)
       else if (row.slots.some(s => !s.name)) notices.add(dayMonth(row) + ' · Confirme os postos de ' + service + '.')
     }
   }

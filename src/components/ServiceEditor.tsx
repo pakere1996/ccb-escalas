@@ -8,6 +8,7 @@ import { allowsService, serviceTitle, serviceWarning, type ServiceAccess } from 
 import { isSunday, RJM, RJM_DESCRIPTION, RJM_TIME, serviceKey, serviceLabel } from '@/lib/services'
 import { fmt, label } from '@/lib/logic'
 import { posts } from '@/lib/reference'
+import { activePosts, eligiblePost, atLimit, setupWarnings, type TeamSetup } from '@/lib/teamSetup'
 import type { Roster, ServiceRow } from '@/types/draft'
 import { services } from '@/types/model'
 import { panelNames as teamNames } from '@/types/draft'
@@ -16,13 +17,14 @@ type Props = {
   roster: Roster
   soundRjm?: string[]
   access?: ServiceAccess
+  setup?: TeamSetup
   initial: ServiceRow
   busy: boolean
   close: () => void
   save: (row: ServiceRow | null) => Promise<void>
 }
 
-export default function ServiceEditor({ roster, initial, soundRjm, access, busy, close, save }: Props) {
+export default function ServiceEditor({ roster, initial, soundRjm, access, setup, busy, close, save }: Props) {
   const [row, setRow] = useState(initial)
   const [removing, setRemoving] = useState(false)
   const [failure, setFailure] = useState('')
@@ -32,12 +34,13 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, busy,
   const [custom, setCustom] = useState(!types.some(s=>serviceKey(s)===serviceKey(initial.service)) || initial.service === 'Outro')
   const service = serviceKey(row.service)
   const meeting = service === RJM
-  const choices = (meeting && soundRjm ? soundRjm : roster.people).filter(name=>allowsService(access,name,service))
-  const eligibilityIssue = soundRjmWarning(row,soundRjm) || serviceWarning(row,access)
+  const available = (meeting && soundRjm ? soundRjm : roster.people).filter(name=>allowsService(access,name,service))
+  const eligibilityIssue = soundRjmWarning(row,soundRjm) || serviceWarning(row,access) || setupWarnings(setup,roster,row)[0]
   const editing = roster.rows.some(r => r.id === initial.id)
   const locked = busy || pending
   const days = daysOf(roster.month + '-01')
-  const options = roster.team === 'organistas' ? ['Organista'] : posts[roster.team].filter(post => meeting || post !== RJM)
+  const options = (setup?activePosts(setup).map(p=>p.name):roster.team === 'organistas' ? ['Organista'] : posts[roster.team])
+    .filter(post => meeting || post !== RJM)
   const patch = (changes: Partial<ServiceRow>) => setRow(old => ({ ...old, ...changes }))
   function changeService(next: string) {
     const nextKey = serviceKey(next)
@@ -60,7 +63,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, busy,
   const other = roster.rows.filter(r => r.id !== initial.id && r.date === row.date)
   const similar = other.some(r => serviceKey(r.service) === service && r.time === time)
   const nextPost = meeting && options.includes(RJM) ? RJM : options.find(post => !row.slots.some(s => s.post === post)) ??
-    (roster.team === 'porteiros' ? 'Pátio' : options[0])
+    (roster.team === 'porteiros' && options.includes('Pátio') ? 'Pátio' : options[0])
 
   async function commit(value: ServiceRow | null) {
     if (locked || sending.current) return
@@ -107,7 +110,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, busy,
             onChange={e => changeService(e.target.value)} onBlur={() => patch({ service })}/>
         </label>}
         {meeting && <p className="muted text-sm">{RJM_DESCRIPTION}</p>}
-        {access && service && !choices.length && <p className="notice" role="status">
+        {access && service && !available.length && <p className="notice" role="status">
           {types.some(s=>serviceKey(s)===service) ? 'Nenhum integrante habilitado. Confira a seleção em Equipe → Por serviço.'
             : 'Para escolher integrantes, cadastre este serviço em Equipe → Novo tipo.'}
         </p>}
@@ -127,6 +130,7 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, busy,
         {similar && <p className="notice" role="status">Já há outro serviço com os mesmos dados. Confira se é uma repetição.</p>}
         <h3 className="text-primary">Postos e integrantes</h3>
         {row.slots.map((slot, index) => {
+          const choices=available.filter(n=>eligiblePost(setup,n,row,slot.post) && !atLimit(setup,n,roster,row.id))
           const blocked = slot.name && !invalid && isBlocked({ ...row, time, service }, slot, roster.blocks)
           const repeated = slot.name && row.slots.some((s, i) => i !== index && s.name === slot.name)
           const alsoToday = slot.name && other.some(r => r.slots.some(s => s.name === slot.name))
@@ -149,13 +153,14 @@ export default function ServiceEditor({ roster, initial, soundRjm, access, busy,
               </select>
             </label>
             <div role="status" className="grid gap-2 empty:hidden">
+              {!!available.length&&!choices.length&&<p className="notice">Sem opção para este posto. Confira os turnos, as habilitações e o limite mensal.</p>}
               {blocked && <p className="notice"><strong>{slot.name}</strong> tem indisponibilidade neste serviço.</p>}
               {repeated && <p className="notice">Esta pessoa está em mais de um posto no mesmo serviço.</p>}
               {alsoToday && <p className="notice">Esta pessoa também atende outro serviço nesta data. Confira os horários.</p>}
             </div>
           </div>
         })}
-        <button type="button" className="secondary" onClick={() => patch({ slots: [...row.slots, { post: nextPost, name: '' }] })}>
+        <button type="button" className="secondary" disabled={!nextPost||row.slots.length>=64} onClick={() => patch({ slots: [...row.slots, { post: nextPost, name: '' }] })}>
           <Plus aria-hidden/>Adicionar posto
         </button>
         <p className="muted text-sm">Você pode preencher as vagas depois. Salvar o rascunho não envia a escala ao grupo.</p>

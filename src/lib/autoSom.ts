@@ -3,6 +3,7 @@ import { addMonth } from './calendar.ts'
 import { isBlocked, meeting, rehearsal, serviceOrder } from './draft.ts'
 import { RJM, serviceKey } from './services.ts'
 import { allowsService, type ServiceAccess } from './serviceAccess.ts'
+import { canReserve, eligiblePost, type TeamSetup } from './teamSetup.ts'
 
 export interface SoundRule {
   name: string
@@ -63,7 +64,7 @@ function eligible(rule: SoundRule, row: ServiceRow) {
   return serviceKey(row.service) === RJM ? rule.rjm : rule.weekdays.includes(day)
 }
 
-export function fillSound(roster: Roster, previous: Roster | undefined, rules: SoundRule[], access?: ServiceAccess): string[] {
+export function fillSound(roster: Roster, previous: Roster | undefined, rules: SoundRule[], access?: ServiceAccess, setup?:TeamSetup): string[] {
   if (roster.team !== 'som') return []
   const warnings = new Set<string>()
   const members = rules.filter(p => roster.people.includes(p.name))
@@ -91,6 +92,7 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
   const fixed = jobs.filter(j => j.slot.name)
   const open = jobs.filter(j => !j.slot.name)
   function isFree(job: Job, p: SoundRule) {
+    if (!eligiblePost(setup,p.name,job.row,job.slot.post)) return false
     if (!allowsService(access, p.name, job.row.service)) return false
     const days = observed.get(p.name)
     if (days && !routine(job.row, job.slot)) return false
@@ -107,6 +109,7 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
   // Reserve the Sunday morning meetings first. Keep several alternatives for
   // each later assignment so a constrained weekend can change an earlier choice.
   let plans: Plan[] = [{ names: [], costs: 0, gaps: 0 }]
+  const limits=new Map(setup?.profiles.map(p=>[p.name,p.limit]))
   for (const { row, slot } of open) {
     const next: Plan[] = []
     const choices = members.filter(p => isFree({row,slot},p))
@@ -116,7 +119,7 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
       for (const p of choices) {
         const taken = fixed.filter(j => j.slot.name === p.name).map(j => j.row)
         plan.names.forEach((n,i) => { if (n === p.name) taken.push(open[i].row) })
-        if (taken.some(r => r.date === row.date)) continue
+        if (taken.some(r => r.date === row.date) || taken.length >= (limits.get(p.name)||Infinity)) continue
         const prev = history.filter(r => includes(r,p.name))
         const dated = [...taken, ...prev]
         const near = dated.some(r => Math.abs(ordinal(r.date) - ordinal(row.date)) === 1)
@@ -151,10 +154,10 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
       return rows.length * 100 + p.extra * 10 + (priorRoster?.reserve === p.name ? 500 : 0)
         + (rows.some(r => r.service === meeting || r.service === rehearsal) ? 180 : 0)
     }
-    roster.reserve = members.filter(p => p.weekdays.length && allowsService(access, p.name, 'Culto extra'))
+    roster.reserve = members.filter(p => p.weekdays.length && allowsService(access, p.name, 'Culto extra') && canReserve(setup,p.name,roster.month))
       .sort((a,b) => cost(a)-cost(b))[0]?.name ?? ''
     if (!roster.reserve && access) warnings.add('Confira a habilitação para a reserva de extras.')
-  } else if (!allowsService(access, roster.reserve, 'Culto extra')) {
+  } else if (!allowsService(access, roster.reserve, 'Culto extra') || !canReserve(setup,roster.reserve,roster.month)) {
     warnings.add(roster.reserve + ' sem habilitação para a reserva de extras.')
   }
   const pending = pendingSound(roster, rules)
@@ -164,6 +167,7 @@ export function fillSound(roster: Roster, previous: Roster | undefined, rules: S
     warnings.add('A confirmar · ' + name + ' · ' + labels.join(', ') + '. Confirme a disponibilidade antes de divulgar.')
   }
   for (const name of roster.people) {
+    if (setup?.profiles.some(p=>p.name===name)) continue
     if (!pending.includes(name) && !confirmedForMonth(roster,name) && !members.some(p => p.name === name && !provisional(p))) {
       warnings.add('Disponibilidade a confirmar · ' + name + '. Nenhuma data foi sugerida.')
     }

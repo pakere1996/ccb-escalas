@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import { Modal } from './Shared'
-import { propose, type RotationRules } from '@/lib/autoRoster'
+import { emptyStandardRows, propose, type RotationRules } from '@/lib/autoRoster'
 import { draftWarnings, firstSaturday, rehearsal, usesMonthlyPair } from '@/lib/draft'
 import { rehearsalOwner } from '@/lib/autoPorta'
 import { serviceLabel } from '@/lib/services'
 import type { ServiceAccess } from '@/lib/serviceAccess'
+import type { TeamSetup } from '@/lib/teamSetup'
 import { fmt, label } from '@/lib/logic'
 import { panelNames, type Roster } from '@/types/draft'
 
@@ -14,21 +15,25 @@ type Props = {
   previous?: Roster
   rules?: RotationRules
   access?: ServiceAccess
+  setup?: TeamSetup
   busy: boolean
   failure: string
   save: (value: Roster) => void
   close: () => void
 }
 
-export default function RotationPreview({roster, previous, rules, access, busy, failure, save, close}: Props) {
+export default function RotationPreview({roster, previous, rules, access, setup, busy, failure, save, close}: Props) {
   const [includeCalendar, setCalendar] = useState(!roster.generated)
+  const [replaceEmpty, setReplaceEmpty] = useState(false)
+  const empty=useMemo(()=>setup?.schedule?.some(r=>r.active)?emptyStandardRows(roster):[],[roster,setup])
   const { plan, error } = useMemo(() => {
     try {
-      return { plan: propose(roster,previous,rules,includeCalendar,access) }
+      const input=includeCalendar && replaceEmpty ? {...roster,rows:roster.rows.filter(r=>!empty.includes(r))}:roster
+      return { plan: propose(input,previous,rules,includeCalendar,access,setup) }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'Confira as regras e o cadastro da equipe.' }
     }
-  }, [roster,previous,rules,includeCalendar,access])
+  }, [roster,previous,rules,includeCalendar,access,setup,replaceEmpty,empty])
 
   const team = roster.team
   const heading = panelNames[team] + ' · ' + label(roster.month + '-01')
@@ -38,9 +43,13 @@ export default function RotationPreview({roster, previous, rules, access, busy, 
     {error && <p role="alert">{error}</p>}
     {plan && result && <>
       <p className="receipt" role="status">{plan.assigned} {plan.assigned===1?'posto preenchido':'postos preenchidos'} · {plan.added} {plan.added===1?'novo serviço':'novos serviços'}</p>
-      {team === 'porta' && <p className="muted">Reunião de encarregados em {fmt(firstSaturday(roster.month))} às 14h, sem postos da Porta.</p>}
-      {roster.rows.length>0 && <label className="line"><input type="checkbox" checked={includeCalendar} disabled={busy} onChange={e=>setCalendar(e.target.checked)}/>
+      {team === 'porta' && !setup?.schedule && <p className="muted">Reunião de encarregados em {fmt(firstSaturday(roster.month))} às 14h, sem postos da Porta.</p>}
+      {setup?.schedule && <p className="muted">Calendário personalizado · {setup.schedule.filter(r=>r.active).length} regras ativas. Os nomes salvos serão mantidos.</p>}
+      {roster.rows.length>0 && <label className="line"><input type="checkbox" checked={includeCalendar} disabled={busy} onChange={e=>{setCalendar(e.target.checked);setReplaceEmpty(false)}}/>
         Incluir serviços regulares que estiverem faltando</label>}
+      {includeCalendar && empty.length>0 && <><label className="line"><input type="checkbox" checked={replaceEmpty} disabled={busy} onChange={e=>setReplaceEmpty(e.target.checked)}/>
+        Refazer serviços padrão sem nomes ({empty.length})</label>
+        {replaceEmpty && <p className="notice">Ao salvar, as novas regras substituirão estas linhas vazias do calendário padrão. Confira as datas antes de salvar.</p>}</>}
       {includeCalendar && roster.rows.length>0 && <p className="muted">Os nomes existentes foram mantidos. Se já cancelou ou remarcou serviços, desmarque a opção para preservar o calendário.</p>}
       {plan.vacancies>0 && <p className="notice">{plan.vacancies} vaga(s) ainda em aberto. Confira antes de compartilhar.</p>}
       {plan.warnings.map(w=><p className="notice" key={w}>{w}</p>)}
