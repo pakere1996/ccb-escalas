@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, ImageDown } from 'lucide-react'
+import RosterImage from './RosterImage'
 import { Modal } from './Shared'
 import { emptyStandardRows, propose, type RotationRules } from '@/lib/autoRoster'
 import { draftWarnings, firstSaturday, rehearsal, usesMonthlyPair } from '@/lib/draft'
@@ -17,13 +18,15 @@ type Props = {
   access?: ServiceAccess
   setup?: TeamSetup
   collective?:boolean
+  congregation?:string
   busy: boolean
   failure: string
   save: (value: Roster) => void
   close: () => void
 }
 
-export default function RotationPreview({roster, previous, rules, access, setup, busy, failure, save, close, collective}: Props) {
+export default function RotationPreview({roster, previous, rules, access, setup, busy, failure, save, close, collective, congregation}: Props) {
+  const [showImage,setShowImage]=useState(false)
   const [includeCalendar, setCalendar] = useState(!roster.generated)
   const [replaceEmpty, setReplaceEmpty] = useState(false)
   const empty=useMemo(()=>setup?.schedule?.some(r=>r.active)?emptyStandardRows(roster):[],[roster,setup])
@@ -39,6 +42,12 @@ export default function RotationPreview({roster, previous, rules, access, setup,
   const team = roster.team
   const heading = panelNames[team] + ' · ' + label(roster.month + '-01')
   const result = plan?.roster
+  const canExport = collective && !!congregation?.trim() && !!result?.rows.length &&
+    !plan?.vacancies && (!result.rows.some(row=>usesMonthlyPair(team,row)) || !!result.reserve.trim())
+  if (showImage && canExport && result) {
+    return <RosterImage roster={result} congregation={congregation} soundRules={rules?.som}
+      portaRules={rules?.porta} close={()=>setShowImage(false)}/>
+  }
   return <Modal title={plan ? 'Conferir escala' : 'Gerar escala'} onClose={close}>
     <strong>{heading}</strong>
     {error && <p role="alert">{error}</p>}
@@ -70,6 +79,9 @@ export default function RotationPreview({roster, previous, rules, access, setup,
         })}
       </div>
       {failure && <p role="alert">{failure}</p>}
+      {canExport && <button className="secondary" disabled={busy} onClick={()=>setShowImage(true)}>
+        <ImageDown size={19} aria-hidden/>Ver e baixar PNG
+      </button>}
       <button className="action" disabled={busy||!result.rows.length} onClick={()=>save(result)}>
         <Check size={18} aria-hidden/>{busy?'Salvando…':collective?'Salvar referência para revisão':'Salvar escala em rascunho'}
       </button>

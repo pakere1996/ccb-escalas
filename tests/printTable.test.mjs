@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { printTable } from '../src/lib/printTable.ts'
-import { tableLayout } from '../src/lib/draftPng.ts'
+import { draftPng, tableLayout } from '../src/lib/draftPng.ts'
 import { regularServices } from '../src/lib/draft.ts'
 import { RJM } from '../src/lib/services.ts'
 
@@ -44,6 +44,25 @@ test('manhã, ensaio e noite do domingo ocupam uma linha sem perder horário nem
   const separate=printTable(r).rows.filter(row=>row.date===morning.date)
   assert.equal(separate.length,2)
   assert.equal(separate[0].cells[1],'R.J.M. 14h30')
+})
+
+test('o PNG identifica a comum e a prévia sem expor as restrições',async t=>{
+  const printed=[]
+  const canvas={
+    getContext:()=>({...ctx,scale(){},fillRect(){},fillText(value){printed.push(value)}}),
+    toBlob:callback=>callback(new Blob([],{type:'image/png'})),
+  }
+  const original=globalThis.document
+  t.after(()=>{if(original===undefined)delete globalThis.document;else globalThis.document=original})
+  globalThis.document={createElement:name=>{assert.equal(name,'canvas');return canvas}}
+  for(const team of ['som','porta','porteiros','organistas']){
+    printed.length=0
+    const file=await draftPng(roster(team),[],[],'CCB Comum de Teste')
+    assert.equal(file.type,'image/png')
+    assert.equal(printed[0],'CCB Comum de Teste')
+    assert.ok(printed.includes('PRÉVIA'))
+    assert.doesNotMatch(printed.join(' '),/Privado|Controle interno|Fora da escala|Jardim Presidente/)
+  }
 })
 
 test('a dupla aparece uma vez, com as datas exatas das reuniões restantes',()=>{

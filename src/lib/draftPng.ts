@@ -54,7 +54,7 @@ export function tableLayout(ctx:CanvasRenderingContext2D, table:Table) {
   return { width, height, rows, notes }
 }
 
-export async function draftPng(roster:Roster, portaRules:PortaRule[] = [], pending:string[] = []):Promise<Blob> {
+export async function draftPng(roster:Roster, portaRules:PortaRule[] = [], pending:string[] = [], congregation='Jardim Presidente'):Promise<Blob> {
   const table = printTable(roster,portaRules,pending)
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
@@ -80,7 +80,8 @@ export async function draftPng(roster:Roster, portaRules:PortaRule[] = [], pendi
   rect(0,0,width,height,'#FFFFFF')
   rect(0,0,width,header,navy)
   const month = label(roster.month+'-01')
-  draw(fit(ctx,'CCB Jardim Presidente',770,35,false),18,8,770,58,'#FFFFFF','left')
+  const title = congregation.trim().replace(/^CCB\s+/i,'')
+  draw(fit(ctx,'CCB '+title,770,35,false),18,8,770,58,'#FFFFFF','left')
   draw(fit(ctx,'PRÉVIA',300,30,true),width-318,8,300,58,mint,'right')
   draw(fit(ctx,titles[roster.team],770,56,true),18,58,770,82,'#FFFFFF','left')
   draw(fit(ctx,month[0].toUpperCase()+month.slice(1),460,41,true),width-478,58,460,82,mint,'right')

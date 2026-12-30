@@ -117,7 +117,7 @@ function Editor({doc,refresh,team,month,data,me,org,busy,save}:ScreenProps&{doc:
       <Link className="secondary" to="/painel">Conferir a referência</Link>
       <Link className="secondary" to="/escala">Escala e trocas</Link>
     </section>}
-    {preview&&<RotationPreview collective roster={generation} previous={previous} setup={context.setup} access={access} rules={rules}
+    {preview&&<RotationPreview collective congregation={org} roster={generation} previous={previous} setup={context.setup} access={access} rules={rules}
       busy={disabled} failure={failure} save={result=>void commit(result)} close={()=>{if(!disabled)open(false)}}/>}
   </div>
 }
