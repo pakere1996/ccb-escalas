@@ -1,3 +1,4 @@
+import { Component, lazy, Suspense, type ReactNode } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Providers } from '@/components/Providers'
 import { useSession } from '@/contexts/AuthContext'
@@ -5,15 +6,28 @@ import { ConnectionContext, useWorkspace } from '@/hooks/useSupabase'
 import Login from '@/pages/Login'
 import Index from '@/pages/Index'
 
-import MySchedule from '@/pages/MySchedule'
 import Dashboard from '@/pages/Dashboard'
-import Common from '@/pages/Common'
-import Admin from '@/pages/Admin'
-import Events from '@/pages/Events'
-import Profile from '@/pages/Profile'
-import Register from '@/pages/Register'
-import HistoryPage from '@/pages/History'
 import NotFound from '@/pages/NotFound'
+
+const MySchedule = lazy(() => import('@/pages/MySchedule'))
+const Common = lazy(() => import('@/pages/Common'))
+const Admin = lazy(() => import('@/pages/Admin'))
+const Events = lazy(() => import('@/pages/Events'))
+const Profile = lazy(() => import('@/pages/Profile'))
+const Register = lazy(() => import('@/pages/Register'))
+const HistoryPage = lazy(() => import('@/pages/History'))
+
+// A failed route download must leave the rest of the app and navigation usable.
+class PageBoundary extends Component<{children:ReactNode}> {
+  state = {failed:false}
+  static getDerivedStateFromError() { return {failed:true} }
+  render() {
+    return this.state.failed ? <section className="panel stack">
+      <p role="alert">Não foi possível abrir a tela. Verifique a conexão e tente novamente.</p>
+      <button className="secondary" onClick={()=>window.location.reload()}>Recarregar aplicativo</button>
+    </section> : this.props.children
+  }
+}
 
 type Session = ReturnType<typeof useSession>
 function Workspace({session}:{session:Session}){
@@ -27,16 +41,20 @@ function Workspace({session}:{session:Session}){
   return <ConnectionContext.Provider value={connection}>
     <Index key={JSON.stringify([workspace.me.org_id, workspace.me.id, workspace.me.admin,
       workspace.data.grades.filter(g=>g.person_id===workspace.me.id&&g.active).map(g=>g.id).sort()])} {...workspace} busy={busy} save={save} leave={session.leave} switchDemo={session.setUserId} userId={session.userId!}>
-    {({props,mine,managed,extras,home,pathname,openExchange})=>(
-      <Routes key={pathname==='/comum'?'comum':props.team+props.month}>
-        <Route path="/" element={mine.length?<Dashboard {...props} openExchange={openExchange}/>:<Navigate to={home} replace/>}/>
-        {(mine.length>0||props.me.admin)&&<Route path="/escala" element={<MySchedule {...props}/>}/>}
+    {({props,mine,managed,extras,home,pathname,openExchange,slotId,onMonthChange,controls})=>(
+      <PageBoundary key={pathname}>
+      <Suspense fallback={<p className="panel" role="status">Carregando tela…</p>}>
+      <Routes key={pathname==='/comum'||pathname==='/extras'?pathname:props.team+props.month}>
+        <Route path="/" element={mine.length?<Dashboard {...props} openExchange={openExchange} controls={controls}/>:<Navigate to={home} replace/>}/>
+        {(mine.length>0||props.me.admin)&&<Route path="/escala" element={<MySchedule {...props} slotId={slotId}/>}/>}
         {managed.length>0&&<Route path="/painel" element={<Admin {...props}/>}/>}
-        {extras&&<Route path="/extras" element={<Events {...props}/>}/>}
+        {extras&&<Route path="/extras" element={<Events {...props} onMonthChange={onMonthChange}/>}/>}
         {props.me.admin&&<><Route path="/comum" element={<Common {...props}/>}/><Route path="/cadastros" element={<Register {...props}/>}/><Route path="/historico" element={<HistoryPage {...props}/>}/></>}
         <Route path="/perfil" element={<Profile {...props} leave={session.leave}/>}/>
         <Route path="*" element={['/escala','/painel','/extras','/cadastros','/historico','/comum'].includes(pathname)?<Navigate to={home} replace/>:<NotFound/>}/>
       </Routes>
+      </Suspense>
+      </PageBoundary>
     )}
   </Index>
   </ConnectionContext.Provider>

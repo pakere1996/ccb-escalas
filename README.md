@@ -32,6 +32,13 @@ Para conectar uma instalação de testes, siga a [conferência antes da homologa
 
 **Ministério e Administração são graus distintos.** Cada comunicado identifica o grau de origem. Nenhum desses graus concede acesso às indisponibilidades de outras pessoas. O autor pode remarcar o próprio serviço com o mesmo grau ativo. A mudança não designa nem transfere alguém de data.
 
+### Usar no celular
+
+- Em **Datas**, marque dois dias separados do mesmo mês. Abra o formulário e confira os dias, o turno e o serviço. A seleção gera uma única restrição editável. Os dias intermediários continuam livres. Salvar uma restrição e confirmar o mês são ações separadas.
+- Em **Início**, confira o próximo serviço publicado em qualquer uma das suas equipes. O cartão inclui hoje e considera data e turno. Toque nele para localizar o posto e volte ao mês que estava preenchendo.
+- Em **Serviços extras**, remarque um serviço para outro mês. Confira se a tela abre o mês de destino e destaca o serviço salvo com a nova data e o grau de origem.
+- Em uma janela estreita, confira o menu com Tab e Escape. Abra `/?texto=200` na simulação para verificar as telas com texto ampliado. Ative também a redução de movimento no aparelho para conferir o retorno das ações sem efeitos visuais.
+
 ## Um link e contas individuais
 
 Em um ambiente publicado com HTTPS e Supabase configurado, o administrador encontra o endereço comum em **Meu perfil**. O link não inclui identidade, sessão ou dados de convite. Cada participante entra com a própria conta já vinculada. Em **Meu mês**, informe as restrições com antecedência e confirme a disponibilidade. A data de uma troca só muda quando o outro participante aceita a proposta.
@@ -57,7 +64,7 @@ A [consulta de estrutura](supabase/estrutura_dyad.sql) foi testada com dados fic
 
 Se a atualização falhar durante o preenchimento, mantenha a tela aberta. A agenda pode estar desatualizada. Quando a conexão voltar, confira os dados antes de tentar salvar novamente. O aplicativo não guarda o formulário em disco nem reenvia alterações sozinho. Se o servidor confirmar a gravação e falhar só a atualização da agenda, aguarde a atualização da lista. Perda de acesso, troca de usuário, saída da tela e recarga podem descartar o formulário.
 
-Para testar, abra `/?teste=rede` no servidor local de demonstração. Em uma indisponibilidade, selecione **Sem conexão**, tente salvar e confira os campos. Volte a **Normal**. Teste também **Falhar antes de salvar** e **Perder a resposta após salvar**. No primeiro caso o formulário permite nova tentativa. No segundo, uma leitura confere o resultado sem duplicar o registro. Os controles de teste não fazem parte da compilação de produção.
+Para testar, abra `/?teste=rede` no servidor local de demonstração. Em uma indisponibilidade, selecione **Sem conexão**, tente salvar e confira os campos. Volte a **Normal**. Com **Demorar 3 segundos para salvar**, toque duas vezes em salvar e confira se há uma única restrição. Teste também **Falhar antes de salvar** e **Perder a resposta após salvar**. No primeiro caso o formulário permite nova tentativa. No segundo, uma leitura confere o resultado sem duplicar o registro. Os controles de teste não fazem parte da compilação de produção.
 
 Consulte também o [ensaio de recuperação em memória](supabase/RECUPERACAO.md).
 

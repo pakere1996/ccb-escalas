@@ -2,7 +2,7 @@ import { ConnectionContext } from '@/hooks/useSupabase'
 import { useContext, useState } from 'react'
 import { ArrowLeft, CalendarPlus2, Download, UserRoundPen } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { CalendarGrid, Empty, Modal } from '@/components/Shared'
+import { CalendarGrid, DayMark, Empty, Modal } from '@/components/Shared'
 import ReferencePanel from '@/components/ReferencePanel'
 import { applies, daysOf, today } from '@/lib/calendar'
 import { coverage } from '@/lib/reference'
@@ -136,10 +136,10 @@ export default function Admin(props: ScreenProps) {
           return [d.mark, d.entries.length + ' restrições, ' + d.services.length + ' serviços extras, ' + d.assignments.length + ' designações']
         }}/>
         <div className="line text-sm">
-          <span className="inline-flex items-center gap-1.5"><i className="dot red"/>Restrição</span>
-          <span className="inline-flex items-center gap-1.5"><i className="dot yellow"/>A confirmar</span>
-          <span className="inline-flex items-center gap-1.5"><i className="dot green"/>Extra</span>
-          {snapshot && <span className="inline-flex items-center gap-1.5"><i className="dot text-primary"/>Escala</span>}
+          <span className="inline-flex items-center gap-1.5"><DayMark kind="blocked"/>Restrição</span>
+          <span className="inline-flex items-center gap-1.5"><DayMark kind="maybe"/>A confirmar</span>
+          <span className="inline-flex items-center gap-1.5"><DayMark kind="extra"/>Extra</span>
+          {snapshot && <span className="inline-flex items-center gap-1.5"><DayMark kind="assigned"/>Escala</span>}
         </div>
         {extras.length > 0 && <div className="line text-sm">
           <span className="muted">Dias com extras</span>
@@ -171,7 +171,7 @@ export default function Admin(props: ScreenProps) {
         </div>)}
         {!!day.entries.length && <ul className="divide-y">
           {day.entries.map(({ name, block }) => <li key={block.id} className="py-2">
-            <strong className="inline-flex items-center gap-2"><i className={block.uncertain ? 'dot yellow' : 'dot red'}/>{name}</strong>
+            <strong className="inline-flex items-center gap-2"><DayMark kind={block.uncertain ? 'maybe' : 'blocked'}/>{name}</strong>
             <p className="muted text-sm">{scope(block)}</p>
           </li>)}
         </ul>}

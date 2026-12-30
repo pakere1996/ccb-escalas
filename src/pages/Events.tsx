@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react'
-import { AlarmClock, CalendarPlus2, MapPin, Pencil, AlertCircle, Search } from 'lucide-react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { AlarmClock, CalendarPlus2, MapPin, Pencil, AlertCircle, Search, CheckCircle2 } from 'lucide-react'
 import { Empty } from '@/components/Shared'
-import { fmt, label, monthOf, nameOf, similar, stamp } from '@/lib/logic'
+import { ConnectionContext } from '@/hooks/useSupabase'
+import { fmt, label, nameOf, similar, stamp } from '@/lib/logic'
+import { agendaAfterSave, agendaFor, visibleServices, type Filters } from '@/lib/serviceAgenda'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { today } from '@/lib/calendar'
 import { grades, services, statusText, teamNames, type Report, type ScreenProps } from '@/types/model'
 import EventDetail from './EventDetail'
-
-const searchKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 
 function dateBadge(date: string, localDay: string, tomorrow: string) {
   if (date < localDay) return <Badge variant="outline" className="text-muted-foreground">Passado</Badge>
@@ -18,16 +18,43 @@ function dateBadge(date: string, localDay: string, tomorrow: string) {
   </Badge>
 }
 
-export default function Events(props: ScreenProps){
-  const {me,data,month}=props
+export default function Events(props: ScreenProps & { onMonthChange?: (month: string) => void }){
+  const {me,data,month,onMonthChange}=props
+  const connection = useContext(ConnectionContext)
   const origins=data.grades.filter(g=>g.org_id===me.org_id&&g.person_id===me.id&&g.active)
   const [editor,setEditor]=useState<{initial?:Report}|null>(null)
-  const [grade,filter]=useState('')
-  const [period,setPeriod]=useState('month')
-  const [status,setStatus]=useState('')
-  const [search, setSearch] = useState('')
-  const [filterType, setFilterType] = useState('')
+  const [agenda, setAgenda] = useState(() => agendaFor(month))
+  const current = agenda.month === month ? agenda : agendaFor(month)
+  const { grade, period, status, search, service: filterType } = current.filters
+  const receipt = useRef<HTMLDivElement>(null)
   const reports = data.reports.filter(r => r.org_id === me.org_id)
+  const { result, saved } = visibleServices(reports, current)
+
+  useEffect(() => {
+    // Manual navigation resets the search, including when returning to the month just saved.
+    setAgenda(previous => previous.month === month ? previous : agendaFor(month))
+  }, [month])
+
+  useEffect(() => {
+    if (!current.receipt) return
+    // Wait for the dialog to restore focus before moving to the confirmed service.
+    const frame = requestAnimationFrame(() => {
+      receipt.current?.focus({ preventScroll: true })
+      receipt.current?.scrollIntoView({ block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [current.receipt])
+
+  function changeFilters(update: Partial<Filters>) {
+    setAgenda({ month, filters: { ...current.filters, ...update }, receipt: null })
+  }
+
+  function showSaved(row: Report, title: string) {
+    const next = agendaAfterSave(row, title, onMonthChange ? undefined : month)
+    setEditor(null)
+    setAgenda(next)
+    if (next.month !== month) onMonthChange?.(next.month)
+  }
 
   function canEdit(r: Report) {
     return me.admin || (me.id === r.person_id && ['pending', 'adjust', 'approved'].includes(r.status) &&
@@ -43,53 +70,52 @@ export default function Events(props: ScreenProps){
 
   const localDay = today()
   const tomorrow = new Date(Date.parse(localDay) + 86_400_000).toISOString().slice(0, 10)
-  const query = searchKey(search)
-  const result = reports.filter(r => {
-    const matchesType = !filterType || r.service === filterType
-    const matchesSearch = !query || [r.service, r.location, r.details].some(value => searchKey(value).includes(query))
-    return matchesType && matchesSearch && (!grade || grade === r.grade) && (!status || r.status === status) &&
-      (period === 'all' || monthOf(r.date) === month)
-  }).sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || a.date.localeCompare(b.date))
   return <div className="stack">
     <div className="split">
       <p className="muted">{origins.length?'Marque serviços extras e remarque os que você cadastrou.':me.admin?'Acompanhe a agenda e corrija serviços quando necessário.':'Serviços marcados para sua equipe.'}</p>
       {origins.length>0&&<button className="action" onClick={()=>setEditor({})}><CalendarPlus2/>Marcar serviço extra</button>}
     </div>
+    {current.receipt && !saved && connection?.stale && <div ref={receipt} tabIndex={-1} role="status" className="notice">
+      Gravação confirmada. Aguarde a atualização da lista antes de editar o serviço.
+    </div>}
     <div className="panel stack">
       <label className="field">Buscar por serviço, local ou orientação
         <span className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary"/>
-          <Input type="search" value={search} onChange={e => setSearch(e.target.value)} className="!pl-10"/>
+          <Input type="search" value={search} onChange={e => changeFilters({ search: e.target.value })} className="!pl-10"/>
         </span>
       </label>
       <div className="line filters">
-        <label className="field">Período<select value={period} onChange={e=>setPeriod(e.target.value)}>
+        <label className="field">Período<select value={period} onChange={e=>changeFilters({ period: e.target.value })}>
           <option value="all">Todos os meses</option><option value="month">{label(month)}</option>
         </select></label>
-        <label className="field">Tipo de serviço<select value={filterType} onChange={e => setFilterType(e.target.value)}>
+        <label className="field">Tipo de serviço<select value={filterType} onChange={e => changeFilters({ service: e.target.value })}>
           <option value="">Todos os tipos</option>
           {services.map(service => <option key={service}>{service}</option>)}
         </select></label>
-        <label className="field">Origem<select value={grade} onChange={e=>filter(e.target.value)}><option value="">Todos os graus</option>
+        <label className="field">Origem<select value={grade} onChange={e=>changeFilters({ grade: e.target.value })}><option value="">Todos os graus</option>
           {Object.entries(grades).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="field">Situação<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todas</option>
+        <label className="field">Situação<select value={status} onChange={e=>changeFilters({ status: e.target.value })}><option value="">Todas</option>
           {Object.entries(statusText).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       </div>
       <div className="split">
         <p role="status" className="text-sm font-semibold text-primary">{result.length} {result.length === 1 ? 'serviço' : 'serviços'}</p>
-        {(search || filterType || grade || status || period !== 'month') && <button className="text-button" onClick={() => {
-          setSearch('')
-          setFilterType('')
-          filter('')
-          setStatus('')
-          setPeriod('month')
-        }}>Limpar filtros</button>}
+        {(search || filterType || grade || status || period !== 'month') && <button className="text-button" onClick={() => setAgenda(agendaFor(month))}>Limpar filtros</button>}
       </div>
       {!result.length&&<Empty>Nenhum serviço encontrado nestes filtros.</Empty>}
       {result.map(r=>{
         const author=me.id===r.person_id
         const editable=canEdit(r)
-        return <article key={r.id} className="record stack">
+        const highlighted = r === saved
+        return <article key={r.id} className={highlighted ? 'record stack ring-2 ring-primary' : 'record stack'}>
+          {highlighted && <div role="status" tabIndex={-1} ref={receipt}
+            className="flex scroll-mt-28 items-start gap-2 rounded-xl bg-secondary p-3 text-primary">
+            <CheckCircle2 aria-hidden className="shrink-0"/>
+            <div>
+              <strong>{current.receipt?.title}</strong>
+              <p>{grades[r.grade]} · {fmt(r.date)} · {r.time || 'Horário a confirmar'}</p>
+            </div>
+          </div>}
           <div className="split"><div className="line"><h2>{r.service}</h2>
             <span className={'badge '+(r.status==='approved'?'ok':r.status==='pending'||r.status==='adjust'?'warn':'')}>{statusText[r.status]}</span></div>
             {editable&&<button className="secondary" onClick={()=>setEditor({initial:r})}><Pencil/>{me.admin?'Corrigir':r.status==='approved'?'Remarcar':'Completar'}</button>}
@@ -103,6 +129,6 @@ export default function Events(props: ScreenProps){
         </article>
       })}
     </div>
-    {editor&&editorAllowed&&<EventDetail {...props} {...editor} close={()=>setEditor(null)}/>}
+    {editor&&editorAllowed&&<EventDetail {...props} {...editor} close={()=>setEditor(null)} onSaved={showSaved}/>}
   </div>
 }

@@ -5,16 +5,21 @@ import { ConnectionContext } from './useSupabase'
 import { demo, supabase } from '@/lib/supabase'
 import type { ScreenProps } from '@/types/model'
 
+const teamSchema = z.enum(['som','porta','porteiros'])
+const shiftSchema = z.enum(['morning','afternoon','night','all'])
 const agendaSchema = z.object({
   revision: z.string().nullable(), version: z.string().nullable(), published_at: z.string().nullable(),
+  next: z.object({
+    id: z.string(), date: z.string(), team: teamSchema, post: z.string(), shift: shiftSchema, service: z.string(),
+  }).nullable(),
   inbox: z.array(z.object({
-    team: z.enum(['som','porta','porteiros']), month: z.string(), count: z.number().int().positive(),
+    team: teamSchema, month: z.string(), count: z.number().int().positive(),
   })),
   extras: z.array(z.object({
     date: z.string(), service: z.string(), time: z.string().nullable(), location: z.string(),
   })),
   slots: z.array(z.object({
-    id: z.string(), date: z.string(), shift: z.enum(['morning','afternoon','night','all']),
+    id: z.string(), date: z.string(), shift: shiftSchema,
     service: z.string(), post: z.string(), name: z.string(), mine: z.boolean(),
   })),
   requests: z.array(z.object({

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeftRight, CalendarDays, RefreshCw } from 'lucide-react'
 import { Empty, Modal } from '@/components/Shared'
 import { useExchange } from '@/hooks/useExchange'
@@ -21,7 +21,7 @@ function details(slot: Slot) {
   return [slot.service, slot.post, slot.shift === 'all' ? 'Turno a conferir' : shifts[slot.shift]].join(' · ')
 }
 
-export default function MySchedule(props: ScreenProps) {
+export default function MySchedule(props: ScreenProps & {slotId?:string}) {
   const { me, data, team, month } = props
   const { agenda, loading, busy, error, reload, act } = useExchange(props)
   const [dialog, setDialog] = useState<Dialog>()
@@ -34,6 +34,13 @@ export default function MySchedule(props: ScreenProps) {
   const slots = [...(agenda?.slots ?? [])].sort((a, b) => a.date.localeCompare(b.date))
   const byId = new Map(slots.map(s => [s.id, s]))
   const mine = slots.filter(s => s.mine)
+  const focusSlot = useRef<HTMLLIElement>(null)
+  const requested = mine.find(slot=>slot.id===props.slotId)?.id
+  useEffect(()=>{
+    if(!requested || !focusSlot.current) return
+    focusSlot.current.focus({preventScroll:true})
+    focusSlot.current.scrollIntoView({block:'center'})
+  },[requested])
   const pending = agenda?.requests.filter(r => r.status === 'pending') ?? []
   const history = agenda?.requests.filter(r => r.status !== 'pending') ?? []
   const incoming = pending.filter(r => r.incoming)
@@ -95,9 +102,9 @@ export default function MySchedule(props: ScreenProps) {
       {revision && <div className="line">
         {incoming ? <>
           <button className="action" disabled={waiting || expired || !give.mine || take.mine}
-            onClick={() => finish(act('accept', { revision, id }), 'Troca aceita. Você assume ' + day(take) + '.')}>Aceitar troca</button>
+            onClick={() => finish(act('accept', { revision, id }), 'Troca aceita. Você assume ' + day(take) + '.')}>Aceitar e assumir {fmt(take.date)}</button>
           <button className="secondary" disabled={waiting}
-            onClick={() => finish(act('decline', { revision, id }), 'Proposta recusada.')}>Recusar</button>
+            onClick={() => finish(act('decline', { revision, id }), 'Proposta recusada.')}>Recusar e manter {fmt(give.date)}</button>
         </> : <button className="secondary" disabled={waiting}
           onClick={() => finish(act('cancel', { revision, id }), 'Proposta retirada.')}>Retirar proposta</button>}
       </div>}
@@ -114,7 +121,7 @@ export default function MySchedule(props: ScreenProps) {
     </div>
     {loading && <p role="status">Carregando a escala…</p>}
     {busy && !dialog && <p role="status">Salvando…</p>}
-    {notice && <p className="badge ok self-start" role="status">{notice}</p>}
+    {notice && <p className="receipt" role="status">{notice}</p>}
     {!dialog && failure}
     {agenda && !published && <section className="panel stack">
       <h2>Escala ainda não publicada</h2>
@@ -136,7 +143,9 @@ export default function MySchedule(props: ScreenProps) {
         <h2 className="line"><CalendarDays aria-hidden/>Minhas datas</h2>
         {mine.length ? <>
           <p className="muted">Você pode trocar datas futuras do mesmo serviço, posto e turno. A troca só vale quando a outra pessoa aceita.</p>
-          <ul className="divide-y">{mine.map(slot => <li key={slot.id} className="split py-3">
+          <ul className="divide-y">{mine.map(slot => <li key={slot.id}
+            ref={slot.id===requested ? focusSlot : undefined} tabIndex={slot.id===requested ? -1 : undefined}
+            className={slot.id===requested ? 'split rounded-xl bg-secondary p-3 text-primary outline-2' : 'split py-3'}>
             <div>
               <strong>{day(slot)}</strong>
               <p className="muted">{details(slot)}</p>

@@ -80,7 +80,7 @@ function trackConnection(change: () => void) {
   }
 }
 
-type Simulation = 'normal' | 'offline' | 'before' | 'after'
+type Simulation = 'normal' | 'slow' | 'offline' | 'before' | 'after'
 const laboratory = import.meta.env.DEV && demo && new URLSearchParams(window.location.search).get('teste') === 'rede'
 
 export function useWorkspace(user: string) {
@@ -134,6 +134,9 @@ export function useWorkspace(user: string) {
       const result = await deliver({
         current: workspace.data, command, ready: !stale,
         send: async () => {
+          if (import.meta.env.DEV && laboratory && simulation === 'slow') {
+            await new Promise(resolve => setTimeout(resolve, 3000))
+          }
           if (import.meta.env.DEV && laboratory && simulation === 'before') {
             simulate('normal')
             throw new ConnectionFailure()

@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
+import { addMonth, today } from '../src/lib/calendar.ts'
 import { mutation } from '../src/lib/mutation.ts'
 
 test('publicação explícita e trocas com duas contas, sem alterar a referência de origem', async t => {
   const vite = await createServer({
+    cacheDir: 'node_modules/.vite-tests/exchange',
     envFile: false, server: { middlewareMode: true, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true, include: [] }, logLevel: 'error',
   })
@@ -20,6 +22,7 @@ test('publicação explícita e trocas com duas contas, sem alterar a referênci
   await t.test('sem publicação os membros não veem a prévia nem podem publicá-la', async () => {
     assert.equal(first.data.snapshots.length, 0)
     assert.deepEqual((await perform(first)).slots, [])
+    assert.equal((await perform(first)).next, null)
     for (const actor of [first, manager, ministry, administration]) {
       await assert.rejects(perform(actor, 'publish', publish))
     }
@@ -45,6 +48,19 @@ test('publicação explícita e trocas com duas contas, sem alterar a referênci
   const a = at(left, '19'), b = at(left, '26')
   const revision = left.revision
   const offer = { revision, from_slot: a.id, to_slot: b.id }
+
+  await t.test('a próxima designação independe da competência aberta e só revela o serviço da própria conta', async () => {
+    const otherMonth = addMonth(month, 1)
+    const preview = await exchangeDemo(first.me.user_id, org_id, 'som', otherMonth, 'read', {})
+    assert.deepEqual(preview.slots, [])
+    assert.deepEqual(preview.next, {
+      id: at(left, '12').id, date: at(left, '12').date, team: 'som', service: 'Culto', shift: 'night', post: 'Oficial',
+    })
+    assert.equal((await perform(second)).next.date, b.date)
+    assert.equal((await perform(manager)).next, null)
+    assert.equal(published.next, null)
+    assert.equal((await exchangeDemo(otherTeam.me.user_id, org_id, 'porteiros', month, 'read', {})).next, null)
+  })
 
   await t.test('a publicação mostra só os postos da equipe, sem permissões ou indisponibilidades', async () => {
     assert.equal(published.slots.length, 3)
@@ -100,6 +116,7 @@ test('publicação explícita e trocas com duas contas, sem alterar a referênci
   await t.test('o aceite troca os dois postos uma única vez e deixa a referência intacta', async () => {
     const state = await perform(second, 'accept', pending)
     assert.notEqual(state.revision, revision)
+    assert.equal(state.next.date, a.date)
     assert.deepEqual((await exchangeDemo(second.me.user_id, org_id, 'som', '2026-01-01', 'read', {})).inbox, [])
     assert.ok(at(state, '19').mine)
     assert.ok(at(await perform(first), '26').mine)
@@ -110,5 +127,41 @@ test('publicação explícita e trocas com duas contas, sem alterar a referênci
     const latest = (await readDemo(accounts[0].id)).data
     assert.deepEqual(latest.snapshots[0], original)
     assert.equal(latest.audit.filter(a => a.entity === 'ccb_exchange' && a.action === 'accept').length, 1)
+  })
+
+  await t.test('a próxima designação inclui hoje em outra equipe e respeita a vigência atual e futura', async () => {
+    const now = today()
+    const membership = {
+      org_id, id: crypto.randomUUID(), person_id: first.me.id, team: 'porta',
+      starts_on: '2020-01-01', ends_on: null, manager: false,
+    }
+    const save = cmd => writeDemo(accounts[0].id, mutation(cmd))
+    await save({ table: 'memberships', row: membership, create: true })
+    async function publishDay(date) {
+      const snapshot = {
+        org_id, id: crypto.randomUUID(), month: date.slice(0, 7) + '-01', team: membership.team,
+        version: 'Teste local', assignments: [{
+          date, membership_id: membership.id, shift: 'all', service: 'Culto', post: 'Porta',
+        }],
+      }
+      await save({ table: 'snapshots', row: snapshot, create: true })
+      const row = (await readDemo(accounts[0].id)).data.snapshots.find(s => s.id === snapshot.id)
+      return exchangeDemo(admin.me.user_id, org_id, membership.team, snapshot.month, 'publish', {
+        snapshot_id: row.id, updated_at: row.updated_at,
+      })
+    }
+    await publishDay(addMonth(month, -2))
+    assert.deepEqual((await perform(first)).next, left.next)
+    await publishDay(month)
+    assert.equal((await perform(first)).next.date, month)
+    await save({ table: 'memberships', row: { ...membership, starts_on: month } })
+    assert.deepEqual((await perform(first)).next, left.next)
+    await save({ table: 'memberships', row: { ...membership, ends_on: now } })
+    assert.deepEqual((await perform(first)).next, left.next)
+    const todayPublication = await publishDay(now)
+    assert.deepEqual((await perform(first)).next, {
+      id: todayPublication.slots[0].id, date: now, team: 'porta', post: 'Porta', shift: 'all', service: 'Culto',
+    })
+    assert.equal((await perform(second)).next.date, a.date)
   })
 })

@@ -1,11 +1,18 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { CalendarPlus2, Info } from 'lucide-react'
 import { Modal } from '@/components/Shared'
 import { fmt, monthOf, nameOf, similar } from '@/lib/logic'
 import { today } from '@/lib/calendar'
 import { grades, services, statusText, teamNames, teams, type Report, type ScreenProps } from '@/types/model'
 
-export default function EventDetail({data,me,org,month,initial,close,save,busy}:ScreenProps & { initial?:Report;close:()=>void }){
+type Props = ScreenProps & {
+  initial?: Report
+  close: () => void
+  onSaved: (row: Report, title: string) => void
+}
+
+export default function EventDetail({data,me,org,month,initial,close,save,busy,onSaved}:Props){
+  const submitting = useRef(false)
   const origins=data.grades.filter(g=>g.org_id===me.org_id&&g.person_id===me.id&&g.active)
   const [draft,setDraft]=useState<Report>(()=>initial??{
     id:crypto.randomUUID(),org_id:me.org_id,grade_id:origins[0].id,grade:origins[0].grade,person_id:me.id,
@@ -27,12 +34,19 @@ export default function EventDetail({data,me,org,month,initial,close,save,busy}:
     : initial ? 'Completar serviço extra' : 'Marcar serviço extra'
   async function submit(e:FormEvent){
     e.preventDefault()
-    if (busy || incomplete || exactMatch || (scheduled && duplicates.length && !accepted)) return
+    if (submitting.current || busy || incomplete || exactMatch || (scheduled && duplicates.length && !accepted)) return
     const row = {...draft, status, location:draft.location.trim(), details:draft.details.trim()}
-    const message = correcting ? 'Alterações salvas.' : scheduled
-      ? 'Serviço ' + (rescheduling ? 'remarcado' : 'marcado') + ' para ' + fmt(row.date) + '.'
-      : 'Serviço salvo como pendente. Defina as equipes para colocá-lo na agenda.'
-    if(await save({table:'reports',row,create:!initial},message))close()
+    const result = correcting ? 'Alterações salvas' : scheduled
+      ? (rescheduling ? 'Serviço remarcado' : 'Serviço marcado')
+      : 'Serviço salvo como pendente'
+    const message = correcting ? result + '.' : scheduled ? result + ' para ' + fmt(row.date) + '.'
+      : result + '. Defina as equipes para colocá-lo na agenda.'
+    submitting.current = true
+    try {
+      if (await save({ table:'reports', row, create:!initial }, message)) onSaved(row, result)
+    } finally {
+      submitting.current = false
+    }
   }
   return <Modal title={title} onClose={close}>
     <form className="stack" onSubmit={submit} onChange={e=>{if((e.target as HTMLInputElement).name!=='ack')ack(false)}}>
@@ -42,7 +56,7 @@ export default function EventDetail({data,me,org,month,initial,close,save,busy}:
       }}>{origins.map(g=><option key={g.id} value={g.id}>{grades[g.grade]}</option>)}</select></label>:
         <p className="muted">{grades[draft.grade]} · {nameOf(data,draft.person_id)}</p>}
       <div className="grid2">
-        <label className="field">Data<input type="date" value={draft.date} required onChange={e=>patch({date:e.target.value})}/></label>
+        <label className="field">Data<input type="date" min="1900-01-01" max="2200-12-31" value={draft.date} required onChange={e=>patch({date:e.target.value})}/></label>
         <label className="field">Horário, se definido<input type="time" value={draft.time||''} onChange={e=>patch({time:e.target.value||null})}/></label>
       </div>
       <label className="field">Serviço<select value={draft.service} onChange={e=>patch({service:e.target.value})}>
@@ -70,8 +84,8 @@ export default function EventDetail({data,me,org,month,initial,close,save,busy}:
             : correcting ? 'Somente serviços marcados aparecem na agenda.'
             : 'O serviço fica pendente até você selecionar as equipes ou indicar que nenhuma é necessária.'}
         </p>}
-      <button className="action" disabled={busy || incomplete || exactMatch}><CalendarPlus2/>
-        {correcting ? 'Salvar alterações' : !scheduled ? 'Salvar como pendente' : rescheduling ? 'Remarcar serviço' : 'Marcar serviço'}
+      <button className="action" disabled={busy || incomplete || exactMatch} aria-busy={busy}><CalendarPlus2 aria-hidden/>
+        {busy ? 'Salvando…' : correcting ? 'Salvar alterações' : !scheduled ? 'Salvar como pendente' : rescheduling ? 'Remarcar serviço' : 'Marcar serviço'}
       </button>
     </form>
   </Modal>

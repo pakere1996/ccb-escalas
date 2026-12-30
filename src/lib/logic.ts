@@ -1,4 +1,5 @@
 import { activeInMonth, applies, daysOf, matches, today } from './calendar.ts'
+import { periodDays } from './multipleDays.ts'
 import { shifts, type Data, type Block, type Team, type Membership, type Person, type Report } from '../types/model.ts'
 
 export const monthOf = (iso: string) => iso.slice(0,7)+'-01'
@@ -23,6 +24,14 @@ export function statusFor(data:Data, m:Membership, month:string): keyof typeof r
   return active.length ? 'limited' : 'free'
 }
 export function describe(b:Block) {
+  const dates = b.excluded.length ? periodDays(b) : null
+  if (dates) {
+    if (!dates.length) return 'Nenhum dia em ' + label(monthOf(b.starts_on))
+    if (dates.length === 1) return fmt(dates[0])
+    const numbers = dates.map(d => d.slice(-2))
+    return 'Dias ' + numbers.slice(0, -1).join(', ') + ' e ' + numbers[numbers.length - 1] +
+      ' de ' + label(monthOf(b.starts_on))
+  }
   if(b.starts_on===b.ends_on) return fmt(b.starts_on)
   const range = b.ends_on ? fmt(b.starts_on)+' a '+fmt(b.ends_on) : 'Desde '+fmt(b.starts_on)
   if(b.pattern==='period') return range

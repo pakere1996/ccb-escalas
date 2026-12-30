@@ -12,6 +12,7 @@ import { monthOf } from '../src/lib/logic.ts'
 
 test('Vite resolve a simulação e React mostra as telas de cada perfil com dados fictícios', async () => {
   const server = await createServer({
+    cacheDir: 'node_modules/.vite-tests/screens',
     envFile: false,
     server: { middlewareMode: true, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true, include: [] },
@@ -25,6 +26,19 @@ test('Vite resolve a simulação e React mostra as telas de cada perfil com dado
     const login = renderToStaticMarkup(h(Login, { start: () => {} }))
     assert.match(login, /<img [^>]*alt="Congregação Cristã no Brasil"/)
     assert.match(login, /<h1\b[^>]*>CCB Escalas<\/h1>/)
+    const { CalendarGrid } = await server.ssrLoadModule('/src/components/Shared.tsx')
+    const calendar = renderToStaticMarkup(h(CalendarGrid, {
+      month: '2028-02-01', select: () => {}, selected: ['2028-02-19', '2028-02-26'],
+      cell: day => ({
+        '01': ['off', 'Fora do vínculo'], '02': ['blocked', 'Com restrição'], '03': ['maybe', 'A confirmar'],
+      })[day.slice(-2)] ?? [],
+    }))
+    assert.equal((calendar.match(/aria-pressed="true"/g) ?? []).length, 2)
+    assert.match(calendar, /<button [^>]*disabled=""[^>]*aria-label="1 de fevereiro de 2028 · Fora do vínculo"/)
+    assert.match(calendar, /19 de fevereiro de 2028" aria-pressed="true"/)
+    assert.match(calendar, /26 de fevereiro de 2028" aria-pressed="true"/)
+    assert.match(calendar, /day-mark blocked"[^>]*>−</)
+    assert.match(calendar, /day-mark maybe"[^>]*>\?</)
     const month = addMonth(monthOf(today()), 1)
     const render = async (page, index, team = 'som') => {
       const { default: Component } = await server.ssrLoadModule('/src/pages/' + page + '.tsx')
@@ -35,6 +49,9 @@ test('Vite resolve a simulação e React mostra as telas de cada perfil com dado
     for (const [index, team] of [[4, 'som'], [5, 'porteiros'], [6, 'porta']]) {
       const html = await render('Dashboard', index, team)
       assert.match(html, /Minhas restrições/)
+      assert.match(html, /Minha disponibilidade/)
+      assert.match(html, /Meu calendário/)
+      assert.match(html, /Escolha um ou mais dias/)
       assert.match(html, /Ver escala e combinar trocas/)
       assert.match(html, /Informar indisponibilidade/)
       assert.doesNotMatch(html, /Resposta assistida/)

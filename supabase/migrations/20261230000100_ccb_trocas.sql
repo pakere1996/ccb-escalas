@@ -32,6 +32,7 @@ create table ccb_private.published_slots (
   foreign key (org_id,membership_id) references public.ccb_memberships(org_id,id),
   unique (publication_id,id)
 );
+create index published_slots_by_member_date on ccb_private.published_slots(membership_id,date);
 
 create table ccb_private.exchange_requests (
   id uuid primary key default gen_random_uuid(),
@@ -256,6 +257,22 @@ begin
 
   return jsonb_build_object(
     'revision',pub.revision,'version',pub.version,'published_at',pub.published_at,
+    -- O mês selecionado para responder não limita a próxima designação pessoal.
+    -- O vínculo precisa valer hoje e no dia do serviço, mesmo após uma troca.
+    'next',(
+      select jsonb_build_object(
+        'id',s.id,'date',s.date,'team',p.team,'post',s.post,'shift',s.shift,'service',s.service
+      )
+      from public.ccb_memberships m
+      join ccb_private.published_slots s on s.org_id = m.org_id and s.membership_id = m.id
+      join ccb_private.publications p on p.org_id = s.org_id and p.id = s.publication_id and p.team = m.team
+      where m.org_id = p_org and m.person_id = actor_id and m.starts_on <= today
+        and s.date >= today and (m.ends_on is null or m.ends_on >= s.date)
+      order by s.date,
+        case s.shift when 'morning' then 1 when 'afternoon' then 2 when 'night' then 3 else 4 end,
+        p.team,s.service,s.post,s.id
+      limit 1
+    ),
     -- O painel abre no mês seguinte. Avisar o destinatário sobre os outros
     -- meses e equipes sem trazer nomes nem designações de fora da tela.
     'inbox',coalesce((
